@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { formatPKR, normalizeRoom, request } from '../lib/apiClient';
+import Modal from '../components/ui/Modal';
+import Alert, { FieldError } from '../components/ui/Alert';
+import { LoadingBlock, LoadingButton } from '../components/ui/Spinner';
+import { useToast } from '../components/ui/Toast';
+import Pagination from './Pagination';
+
+// SCRUM-51 — Admin Room Management panel/modal (story "Manage Rooms").
+// API: GET /rooms?hotelId, POST /rooms, PUT /rooms/{id}, DELETE /rooms/{id}
+
+const ROOM_TYPES = ['Single', 'Double', 'Suite'];
+const EMPTY_FORM = { roomNumber: '', roomType: 'Double', capacity: '1', pricePerHour: '', description: '' };
+const PAGE_SIZE = 10;
+
+const inputCls =
+  'w-full rounded-md border border-gray-300 p-2 text-sm focus:border-blue-500 focus:outline-none';
+
+function validate(form) {
+  const errors = {};
+  if (!form.roomNumber.trim()) errors.roomNumber = 'Room number is required.';
+  else if (form.roomNumber.trim().length > 20) errors.roomNumber = 'At most 20 characters.';
+  if (!ROOM_TYPES.includes(form.roomType)) errors.roomType = 'Choose Single, Double or Suite.';
+  const cap = Number(form.capacity);
+  if (!Number.isInteger(cap) || cap < 1) errors.capacity = 'Capacity must be a whole number, at least 1.';
+  const price = Number(form.pricePerHour);
+  if (form.pricePerHour === '' || !(price > 0)) errors.pricePerHour = 'Price must be greater than 0.';
+  else if (!/^\d+(\.\d{1,2})?$/.test(String(form.pricePerHour))) errors.pricePerHour = 'Use at most 2 decimal places.';
+  return errors;
+}
+
+export default function AdminRooms() {
+  const { admin } = useOutletContext();
+  const toast = useToast();
+
+  const [rooms, setRooms] = useState([]);
+  const [meta, setMeta] = useState(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [banner, setBanner] = useState('');
+
+  // modal state: null = closed, { mode: 'add' } or { mode: 'edit', room }
+  const [editor, setEditor] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const [toDelete, setToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const { data, meta: m } = await request('/rooms', {
+        query: { hotelId: admin.hotelId, page, limit: PAGE_SIZE },
+      });
+      setRooms((data ?? []).map(normalizeRoom));
+      setMeta(m);
+    } catch (err) {
+      setLoadError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [admin.hotelId, page]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  function openAdd() {
+    setForm(EMPTY_FORM);
+    setFieldErrors({});
+    setEditor({ mode: 'add' });
+  }
+
+  function openEdit(room) {
+    setForm({
+      roomNumber: room.roomNumber,
+      roomType: room.roomType,
+      capacity: String(room.capacity),
+      pricePerHour: String(room.pricePerHour),
+      description: room.description ?? '',
+    });
+    setFieldErrors({});
+    setEditor({ mode: 'edit', room });
+  }
+
+  const update = (e) => {
+    const { name, value } = e.target;
+    setForm((f) => ({ ...f, [name]: value }));
+    setFieldErrors((fe) => ({ ...fe, [name]: undefined, _form: undefined }));
+  };
+
+  async function save(e) {
+    e.preventDefault();
+    const errors = validate(form);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
+
+    const payload = {
+      roomNumber: form.roomNumber.trim(),
+      roomType: form.roomType,
+      capacity: Number(form.capacity),
+      pricePerHour: Number(form.pricePerHour),
+      description: form.description.trim(),
+    };
+
+    setSaving(true);
+    try {
+      if (editor.mode === 'add') {
+        await request('/rooms', { method: 'POST', body: payload });
+        toast.success(`Room ${payload.roomNumber} added.`);
+      } else {
+        // Only send fields that changed (API: all optional, at least one).
+        const orig = editor.room;
+        const changed = Object.fromEntries(
+          Object.entries(payload).filter(([k, v]) => String(v) !== String(orig[k] ?? ''))
+        );
+        if (Object.keys(changed).length === 0) {
+          toast.info('No changes to save.');
+          setEditor(null);
+          return;
+        }
+        await request(`/rooms/${orig.roomId}`, { method: 'PUT', body: changed });
+        toast.success(`Room ${payload.roomNumber} updated.`);
+      }
+      setEditor(null);
+      load();
+    } catch (err) {
+      if (err.code === 'ROOM_NUMBER_EXISTS' || err.status === 409) {
+        setFieldErrors({ roomNumber: err.fieldErrors.roomNumber ?? 'This room number already exists in your hotel.' });
+      } else if (Object.keys(err.fieldErrors).length) {
+        setFieldErrors(err.fieldErrors);
+      } else {
+        setFieldErrors({ _form: err.message });
+      }
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmDelete() {
+    setDeleting(true);
+    setBanner('');
+    try {
+      await request(`/rooms/${toDelete.roomId}`, { method: 'DELETE' });
+      toast.success(`Room ${toDelete.roomNumber} deleted.`);
+      setToDelete(null);
+      // Step back a page if we just removed the last room on it.
+      if (rooms.length === 1 && page > 1) setPage((p) => p - 1);
+      else load();
+    } catch (err) {
+      setToDelete(null);
+      if (err.code === 'ROOM_HAS_UPCOMING_BOOKINGS') {
+        setBanner(`Room ${toDelete.roomNumber} has upcoming bookings, so it can't be deleted yet. Cancel or complete those bookings first.`);
+      } else {
+        setBanner(err.message);
+      }
+      toast.error(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <section>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Rooms</h1>
+          <p className="text-sm text-gray-500">Add the rooms guests can book. Availability comes from bookings and is never set by hand.</p>
+        </div>
+        <button onClick={openAdd} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+          + Add room
+        </button>
+      </div>
+
+      <div className="mb-4">
+        <Alert type="error" onClose={() => setBanner('')}>{banner}</Alert>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+        {loading ? (
+          <LoadingBlock message="Loading rooms…" />
+        ) : loadError ? (
+          <div className="p-6">
+            <Alert
+              type="error"
+              action={<button onClick={load} className="font-medium underline">Try again</button>}
+            >
+              {loadError}
+            </Alert>
+          </div>
+        ) : rooms.length === 0 ? (
+          <div className="py-16 text-center">
+            <p className="font-medium text-gray-800">No rooms yet</p>
+            <p className="mt-1 text-sm text-gray-500">Add your first room so guests can start booking.</p>
+            <button onClick={openAdd} className="mt-4 text-sm font-medium text-blue-600 hover:underline">+ Add room</button>
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <table className="hidden w-full text-sm md:table">
+              <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Room</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Capacity</th>
+                  <th className="px-4 py-3">Price / hour</th>
+                  <th className="px-4 py-3">Description</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {rooms.map((r) => (
+                  <tr key={r.roomId} className="hover:bg-gray-50">
+                    <td className="px-4 py-3 font-medium">{r.roomNumber}</td>
+                    <td className="px-4 py-3">{r.roomType}</td>
+                    <td className="px-4 py-3">{r.capacity} {r.capacity === 1 ? 'guest' : 'guests'}</td>
+                    <td className="px-4 py-3">{formatPKR(r.pricePerHour)}</td>
+                    <td className="max-w-xs truncate px-4 py-3 text-gray-500">{r.description || '—'}</td>
+                    <td className="space-x-3 px-4 py-3 text-right">
+                      <button onClick={() => openEdit(r)} className="font-medium text-blue-600 hover:underline">Edit</button>
+                      <button onClick={() => setToDelete(r)} className="font-medium text-red-600 hover:underline">Delete</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* Mobile cards */}
+            <ul className="divide-y divide-gray-100 md:hidden">
+              {rooms.map((r) => (
+                <li key={r.roomId} className="flex items-center justify-between gap-3 p-4">
+                  <div>
+                    <p className="font-medium">{r.roomNumber} <span className="font-normal text-gray-500">{r.roomType}</span></p>
+                    <p className="text-sm text-gray-500">Capacity {r.capacity} · {formatPKR(r.pricePerHour)} / h</p>
+                  </div>
+                  <div className="flex gap-3 text-sm">
+                    <button onClick={() => openEdit(r)} className="font-medium text-blue-600">Edit</button>
+                    <button onClick={() => setToDelete(r)} className="font-medium text-red-600">Delete</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+
+      <Pagination meta={meta} onPage={setPage} />
+
+      {/* Add / edit room modal */}
+      <Modal
+        open={!!editor}
+        busy={saving}
+        title={editor?.mode === 'edit' ? `Edit room ${editor.room.roomNumber}` : 'Add room'}
+        onClose={() => setEditor(null)}
+        footer={
+          <>
+            <button type="button" onClick={() => setEditor(null)} disabled={saving}
+              className="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50">
+              Cancel
+            </button>
+            <LoadingButton type="submit" form="room-form" loading={saving} loadingText="Saving…"
+              className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+              {editor?.mode === 'edit' ? 'Save changes' : 'Add room'}
+            </LoadingButton>
+          </>
+        }
+      >
+        <form id="room-form" onSubmit={save} noValidate className="space-y-4">
+          <Alert type="error">{fieldErrors._form}</Alert>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="roomNumber" className="mb-1 block text-sm text-gray-600">Room number</label>
+              <input id="roomNumber" name="roomNumber" value={form.roomNumber} onChange={update} maxLength={20}
+                placeholder="e.g. 101A" className={inputCls} aria-invalid={!!fieldErrors.roomNumber} />
+              <FieldError>{fieldErrors.roomNumber}</FieldError>
+            </div>
+            <div>
+              <label htmlFor="roomType" className="mb-1 block text-sm text-gray-600">Room type</label>
+              <select id="roomType" name="roomType" value={form.roomType} onChange={update} className={inputCls}>
+                {ROOM_TYPES.map((t) => <option key={t}>{t}</option>)}
+              </select>
+              <FieldError>{fieldErrors.roomType}</FieldError>
+            </div>
+            <div>
+              <label htmlFor="capacity" className="mb-1 block text-sm text-gray-600">Capacity (guests)</label>
+              <input id="capacity" name="capacity" type="number" min="1" step="1" value={form.capacity} onChange={update}
+                className={inputCls} aria-invalid={!!fieldErrors.capacity} />
+              <FieldError>{fieldErrors.capacity}</FieldError>
+            </div>
+            <div>
+              <label htmlFor="pricePerHour" className="mb-1 block text-sm text-gray-600">Price per hour (PKR)</label>
+              <input id="pricePerHour" name="pricePerHour" type="number" min="0.01" step="0.01" value={form.pricePerHour}
+                onChange={update} placeholder="1500.00" className={inputCls} aria-invalid={!!fieldErrors.pricePerHour} />
+              <FieldError>{fieldErrors.pricePerHour}</FieldError>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="description" className="mb-1 block text-sm text-gray-600">Description (optional)</label>
+            <textarea id="description" name="description" rows={3} value={form.description} onChange={update}
+              placeholder="Sea-facing double room." className={inputCls} />
+          </div>
+          <p className="text-xs text-gray-500">
+            Room number must be unique within the hotel. Changing the price only affects new bookings.
+          </p>
+        </form>
+      </Modal>
+
+      {/* Delete confirmation */}
+      <Modal
+        open={!!toDelete}
+        busy={deleting}
+        title={`Delete room ${toDelete?.roomNumber ?? ''}?`}
+        onClose={() => setToDelete(null)}
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <button onClick={() => setToDelete(null)} disabled={deleting}
+              className="rounded-md border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 disabled:opacity-50">
+              Keep room
+            </button>
+            <LoadingButton onClick={confirmDelete} loading={deleting} loadingText="Deleting…"
+              className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+              Delete room
+            </LoadingButton>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600">
+          Guests will no longer see this room. Past bookings are kept. A room with upcoming bookings can't be deleted.
+        </p>
+      </Modal>
+    </section>
+  );
+}

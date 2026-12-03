@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { API_URL } from '../api';
+import { request } from '../lib/apiClient';
+import Alert from './ui/Alert';
+import { LoadingButton } from './ui/Spinner';
+import { useToast } from './ui/Toast';
 
 const TODAY = new Date().toISOString().slice(0, 10);
 
 export default function Register() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [form, setForm] = useState({
     firstName: '', lastName: '', email: '', cnic: '',
     phone: '', dateOfBirth: '', password: '', confirmPassword: '',
@@ -26,31 +30,22 @@ export default function Register() {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_URL}/auth/register`, {
+      await request('/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           name: `${form.firstName} ${form.lastName}`.trim(),
           email: form.email,
           password: form.password,
           phone: form.phone,
           date_of_birth: form.dateOfBirth,
           cnic: form.cnic,
-        }),
+        },
       });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        setError(
-          data.error === 'Validation failed'
-            ? (data.details ?? []).join(', ')
-            : (data.error ?? 'Registration failed')
-        );
-        return;
-      }
+      toast.success('Account created! You can log in now.');
       navigate('/login');
-    } catch {
-      setError('Cannot reach the server. Is the backend running on port 3000?');
+    } catch (err) {
+      setError(err.message);
+      toast.error(`Registration failed: ${err.message}`);
     } finally {
       setSubmitting(false);
     }
@@ -62,11 +57,7 @@ export default function Register() {
         <h2 className="text-2xl font-bold mb-6 text-center text-blue-600">Create an Account</h2>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
-          {error && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">
-              {error}
-            </p>
-          )}
+          <Alert type="error">{error}</Alert>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -126,10 +117,10 @@ export default function Register() {
             </div>
           </div>
 
-          <button type="submit" disabled={submitting}
-            className="w-full bg-blue-600 text-white font-semibold py-2 rounded-md hover:bg-blue-700 transition mt-6 disabled:opacity-60">
-            {submitting ? 'Registering…' : 'Register'}
-          </button>
+          <LoadingButton type="submit" loading={submitting} loadingText="Creating account…"
+            className="w-full bg-blue-600 text-white font-semibold py-2 rounded-md hover:bg-blue-700 transition mt-6">
+            Register
+          </LoadingButton>
         </form>
 
         <p className="mt-4 text-sm text-center text-gray-600">

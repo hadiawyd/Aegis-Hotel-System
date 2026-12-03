@@ -1,0 +1,163 @@
+import { API_URL, USE_MOCK, clearToken, getToken } from '../api';
+import { mockFetch } from './mockApi';
+
+/**
+ * Error thrown for any non-2xx response.
+ *  - status:      HTTP status (0 = server unreachable)
+ *  - code:        API errorCode, e.g. ROOM_UNAVAILABLE (may be undefined)
+ *  - fieldErrors: { fieldName: message } built from error.details, so forms
+ *                 can show the message under the matching input (API ref 1.1)
+ *  - retryAfter:  seconds from the Retry-After header on 429
+ */
+export class ApiError extends Error {
+  constructor({ status, code, message, fieldErrors = {}, retryAfter = null }) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+    this.retryAfter = retryAfter;
+  }
+}
+
+const FALLBACK_MESSAGES = {
+  0: 'Cannot reach the server. Please check your connection and try again.',
+  401: 'Your session has expired. Please log in again.',
+  403: 'You do not have permission to do that.',
+  404: 'Not found.',
+  429: 'Too many requests. Please wait a moment and try again.',
+  500: 'Something went wrong on our side. Please try again.',
+  503: 'Service unavailable. Please try again in a moment.',
+};
+
+// Accepts both the documented envelope { error: { code, errorCode, message, details } }
+// and the current backend's flat shape { error: 'text', details: ['text'] }.
+function toApiError(status, body, retryAfter) {
+  const err = body?.error;
+  let message;
+  let code;
+  let rawDetails = [];
+
+  if (err && typeof err === 'object') {
+    message = err.message;
+    code = err.errorCode;
+    rawDetails = err.details ?? [];
+  } else {
+    message = typeof err === 'string' ? err : undefined;
+    rawDetails = body?.details ?? [];
+  }
+
+  const fieldErrors = {};
+  const loose = [];
+  for (const d of rawDetails) {
+    if (d && typeof d === 'object' && d.field) fieldErrors[d.field] = d.issue ?? d.message;
+    else if (typeof d === 'string') loose.push(d);
+  }
+  if (loose.length && (!message || message === 'Validation failed')) {
+    message = loose.join(', ');
+  }
+
+  return new ApiError({
+    status,
+    code,
+    message: message || FALLBACK_MESSAGES[status] || `Request failed (${status})`,
+    fieldErrors,
+    retryAfter,
+  });
+}
+
+/**
+ * request('/rooms', { method: 'POST', body: {...}, query: {...} })
+ * Resolves to { data, meta, warnings } (envelope unwrapped; plain bodies are
+ * returned as data so the existing /auth and /users routes keep working).
+ */
+export async function request(path, { method = 'GET', body, query, headers = {} } = {}) {
+  const qs = query
+    ? '?' +
+      new URLSearchParams(
+        Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')
+      ).toString()
+    : '';
+  const url = `${API_URL}${path}${qs === '?' ? '' : qs}`;
+
+  const token = getToken();
+  const init = {
+    method,
+    headers: {
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      // The API reference uses x-access-token; the current backend reads
+      // Authorization: Bearer. Sending both works with either.
+      ...(token ? { 'x-access-token': token, Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  };
+
+  let res;
+  try {
+    res = USE_MOCK ? await mockFetch(path + (qs === '?' ? '' : qs), init) : await fetch(url, init);
+  } catch {
+    throw new ApiError({ status: 0, message: FALLBACK_MESSAGES[0] });
+  }
+
+  const json = await res.json().catch(() => ({}));
+
+  if (!res.ok) {
+    const retryAfter = Number(res.headers?.get?.('Retry-After')) || null;
+    if (res.status === 401 && token) clearToken();
+    throw toApiError(res.status, json, retryAfter);
+  }
+
+  const isEnvelope = json && typeof json === 'object' && 'data' in json;
+  return {
+    data: isEnvelope ? json.data : json,
+    meta: isEnvelope ? json.meta ?? null : null,
+    warnings: isEnvelope ? json.warnings ?? [] : [],
+  };
+}
+
+// ---- Normalisers: accept camelCase (API ref) or snake_case (DB/backend) ----
+
+const pick = (o, ...keys) => {
+  for (const k of keys) if (o?.[k] !== undefined) return o[k];
+  return undefined;
+};
+
+export function normalizeRoom(r) {
+  return {
+    roomId: pick(r, 'roomId', 'room_id'),
+    hotelId: pick(r, 'hotelId', 'hotel_id'),
+    roomNumber: pick(r, 'roomNumber', 'room_number') ?? '',
+    roomType: pick(r, 'roomType', 'room_type') ?? '',
+    capacity: Number(pick(r, 'capacity') ?? 0),
+    pricePerHour: Number(pick(r, 'pricePerHour', 'price_per_hour') ?? 0),
+    description: pick(r, 'description') ?? '',
+  };
+}
+
+export function normalizeBooking(b) {
+  const guest = b.guest ?? {};
+  return {
+    bookingId: pick(b, 'bookingId', 'booking_id'),
+    hotelId: pick(b, 'hotelId', 'hotel_id'),
+    roomId: pick(b, 'roomId', 'room_id'),
+    roomNumber: pick(b, 'roomNumber', 'room_number') ?? '',
+    roomType: pick(b, 'roomType', 'room_type') ?? '',
+    startTime: pick(b, 'startTime', 'start_time'),
+    endTime: pick(b, 'endTime', 'end_time'),
+    status: b.status,
+    paymentStatus: pick(b, 'paymentStatus', 'payment_status'),
+    totalCost: Number(pick(b, 'totalCost', 'total_cost') ?? 0),
+    currency: b.currency ?? 'PKR',
+    guest: {
+      guestId: pick(guest, 'guestId', 'guest_id') ?? pick(b, 'guestId', 'guest_id'),
+      name: guest.name ?? '',
+      phone: guest.phone ?? '',
+    },
+  };
+}
+
+export const formatPKR = (n) => {
+  const v = Number(n);
+  const decimals = Number.isInteger(v) ? 0 : 2; // 1,500 but 4,200.50
+  return `PKR ${v.toLocaleString('en-PK', { minimumFractionDigits: decimals, maximumFractionDigits: 2 })}`;
+};
