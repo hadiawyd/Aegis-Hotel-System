@@ -1,4 +1,7 @@
 -- Aegis Hotel Management System - PostgreSQL schema (Team H.A.R.B.), API contract v3.0.0
+-- Tables, types and column-level rules. Cross-row integrity (double-booking exclusion,
+-- uniqueness) and all indexes live in constraints.sql, applied right after this file.
+-- Apply order: schema.sql -> constraints.sql -> seed.sql   (npm run db:reset)
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -28,7 +31,6 @@ CREATE TABLE hotels (
     is_active                  BOOLEAN       NOT NULL DEFAULT TRUE,
     created_at                 TIMESTAMPTZ   NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_hotels_location ON hotels (lower(location)) WHERE is_active;
 
 CREATE TABLE users (
     user_id              SERIAL PRIMARY KEY,
@@ -47,14 +49,11 @@ CREATE TABLE users (
     CONSTRAINT users_admin_fields CHECK (
         role <> 'Admin' OR hotel_id IS NOT NULL)
 );
-CREATE UNIQUE INDEX uq_users_email ON users (lower(email));
-CREATE UNIQUE INDEX uq_users_one_admin_per_hotel ON users (hotel_id) WHERE role = 'Admin';
 
 CREATE TABLE token_denylist (
     token_hash  CHAR(64)    PRIMARY KEY,
     expires_at  TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX idx_token_denylist_expiry ON token_denylist (expires_at);
 
 CREATE TABLE rooms (
     room_id         SERIAL PRIMARY KEY,
@@ -68,8 +67,6 @@ CREATE TABLE rooms (
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
     UNIQUE (room_id, hotel_id)
 );
-CREATE UNIQUE INDEX uq_rooms_number_per_hotel ON rooms (hotel_id, room_number) WHERE is_active;
-CREATE INDEX idx_rooms_search ON rooms (hotel_id, room_type, capacity, price_per_hour) WHERE is_active;
 
 CREATE TABLE amenities (
     amenity_id   SERIAL PRIMARY KEY,
@@ -80,7 +77,6 @@ CREATE TABLE amenities (
     is_active    BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at   TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX uq_amenities_name_per_hotel ON amenities (hotel_id, lower(name)) WHERE is_active;
 
 CREATE TABLE bookings (
     booking_id       SERIAL PRIMARY KEY,
@@ -99,18 +95,9 @@ CREATE TABLE bookings (
     cancelled_at     TIMESTAMPTZ,
     cancelled_by     INTEGER REFERENCES users(user_id),
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
-    FOREIGN KEY (room_id, hotel_id) REFERENCES rooms (room_id, hotel_id),
-    CONSTRAINT bookings_time_order CHECK (end_time > start_time),
-    -- Double-booking guard: half-open [start, end), so back-to-back slots are allowed.
-    CONSTRAINT bookings_no_overlap EXCLUDE USING gist (
-        room_id WITH =,
-        tstzrange(start_time, end_time, '[)') WITH &&
-    ) WHERE (status IN ('Confirmed', 'CheckedIn', 'Completed'))
+    FOREIGN KEY (room_id, hotel_id) REFERENCES rooms (room_id, hotel_id)
+    -- Time-order, double-booking (overlap) and cancellation rules: see constraints.sql.
 );
-CREATE INDEX idx_bookings_guest ON bookings (guest_id, created_at DESC);
-CREATE INDEX idx_bookings_hotel ON bookings (hotel_id, start_time);
-CREATE UNIQUE INDEX uq_bookings_idempotency ON bookings (guest_id, idempotency_key)
-    WHERE idempotency_key IS NOT NULL;
 
 CREATE TABLE reviews (
     review_id   SERIAL PRIMARY KEY,
@@ -120,4 +107,3 @@ CREATE TABLE reviews (
     comment     VARCHAR(1000),
     created_at  TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
-CREATE INDEX idx_reviews_hotel ON reviews (hotel_id, created_at DESC);
