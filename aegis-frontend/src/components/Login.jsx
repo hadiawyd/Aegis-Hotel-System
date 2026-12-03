@@ -1,13 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { API_URL, setToken } from '../api';
+import { setSessionUser, setToken } from '../api';
+import { request } from '../lib/apiClient';
+import Alert from './ui/Alert';
+import { LoadingButton } from './ui/Spinner';
+import { useToast } from './ui/Toast';
 
 export default function Login() {
   const navigate = useNavigate();
+  const toast = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [waitSeconds, setWaitSeconds] = useState(0); // 429 countdown
+  const errorToast = useRef(null);
+
+  useEffect(() => {
+    if (waitSeconds <= 0) return undefined;
+    const id = setTimeout(() => setWaitSeconds((s) => s - 1), 1000);
+    return () => clearTimeout(id);
+  }, [waitSeconds]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -15,72 +28,93 @@ export default function Login() {
     setSubmitting(true);
 
     try {
-      const res = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json().catch(() => ({}));
+      const { data } = await request('/auth/login', { method: 'POST', body: { email, password } });
 
-      if (!res.ok) {
-        setError(data.error ?? 'Login failed');
-        return;
-      }
-
+      // Works with the documented shape ({ token, role, userId, hotelId }) and
+      // the current backend shape ({ token, user: { user_id, role, hotel_id } }).
+      const u = data.user ?? data;
+      const user = {
+        userId: u.userId ?? u.user_id,
+        name: u.name,
+        role: u.role,
+        hotelId: u.hotelId ?? u.hotel_id ?? null,
+      };
       setToken(data.token);
-      navigate('/profile');
-    } catch {
-      setError('Cannot reach the server. Is the backend running on port 3000?');
+      setSessionUser(user);
+
+      if (errorToast.current) toast.dismiss(errorToast.current);
+      toast.success(`Welcome back${user.name ? `, ${user.name}` : ''}!`);
+      navigate(user.role === 'Admin' ? '/admin' : '/profile');
+    } catch (err) {
+      if (err.status === 429) {
+        setWaitSeconds(err.retryAfter || 60);
+        setError('Too many login attempts.');
+      } else if (err.status === 401) {
+        setError('Invalid email or password.');
+      } else {
+        setError(err.message);
+      }
+      if (errorToast.current) toast.dismiss(errorToast.current);
+      errorToast.current = toast.error(err.status === 401 ? 'Login failed: invalid email or password.' : err.message);
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
       <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200 w-full max-w-md">
         <h2 className="text-2xl font-bold mb-6 text-center text-blue-600">Login to Aegis</h2>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
-          {error && (
-            <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded p-2">
-              {error}
-            </p>
-          )}
+          <Alert type="error">
+            {error && (
+              <>
+                {error}
+                {waitSeconds > 0 && ` Please wait ${waitSeconds} seconds before trying again.`}
+              </>
+            )}
+          </Alert>
 
           <div>
-            <label className="block text-sm text-gray-600 mb-1">Email Address</label>
+            <label htmlFor="email" className="block text-sm text-gray-600 mb-1">Email Address</label>
             <input
+              id="email"
               type="email"
               name="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              disabled={submitting}
               placeholder="Enter your email"
-              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500"
+              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
             />
           </div>
 
           <div>
-            <label className="block text-sm text-gray-600 mb-1">Password</label>
+            <label htmlFor="password" className="block text-sm text-gray-600 mb-1">Password</label>
             <input
+              id="password"
               type="password"
               name="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
+              disabled={submitting}
               placeholder="Enter your password"
-              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500"
+              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
             />
           </div>
 
-          <button
+          <LoadingButton
             type="submit"
-            disabled={submitting}
-            className="w-full bg-blue-600 text-white font-semibold py-2 rounded-md hover:bg-blue-700 transition disabled:opacity-60"
+            loading={submitting}
+            loadingText="Logging in…"
+            disabled={waitSeconds > 0}
+            className="w-full bg-blue-600 text-white font-semibold py-2 rounded-md hover:bg-blue-700 transition"
           >
-            {submitting ? 'Logging in…' : 'Login'}
-          </button>
+            Login
+          </LoadingButton>
         </form>
 
         <p className="mt-4 text-sm text-center text-gray-600">
@@ -89,6 +123,7 @@ export default function Login() {
             Register
           </Link>
         </p>
+        <p className="mt-2 text-xs text-center text-gray-400">Admins: use the credentials provided by your hotel.</p>
       </div>
     </div>
   );
