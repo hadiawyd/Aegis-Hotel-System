@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { API_URL, clearToken, getToken } from '../api';
+import { clearToken, getToken } from '../api';
+import { request } from '../lib/apiClient';
+import { LoadingBlock } from './ui/Spinner';
 
 function Row({ label, value }) {
   return (
@@ -28,26 +30,15 @@ export default function Profile() {
 
     (async () => {
       try {
-        const res = await fetch(`${API_URL}/users/me`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-
-        if (res.status === 401) {
-          clearToken();
+        const { data } = await request('/users/me');
+        if (!cancelled) setUser(data);
+      } catch (err) {
+        if (cancelled) return;
+        if (err.status === 401) {
           navigate('/login', { replace: true });
           return;
         }
-
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          if (!cancelled) setError(data.error ?? 'Failed to load profile');
-          return;
-        }
-        if (!cancelled) setUser(data);
-      } catch {
-        if (!cancelled) {
-          setError('Cannot reach the server. Is the backend running on port 3000?');
-        }
+        setError(err.message);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -65,8 +56,8 @@ export default function Profile() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-100 flex items-center justify-center text-gray-500">
-        Loading…
+      <div className="min-h-screen bg-gray-100 flex items-center justify-center">
+        <LoadingBlock message="Loading your profile…" />
       </div>
     );
   }

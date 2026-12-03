@@ -1,3 +1,28 @@
+# Aegis frontend
+
+```bash
+cd aegis-frontend
+npm install
+cp .env.example .env.local   # set VITE_USE_MOCK=true to demo without the backend
+npm run dev                  # http://localhost:5173
+```
+
+## Admin dashboard (`/admin`)
+
+| Route | Jira | What it does | API used |
+|---|---|---|---|
+| `/admin` | SCRUM-53 | Reservations table, filters (status, payment, room, date range), check-in / complete / no-show, cancel with reason, record cash payment or refund | `GET /bookings`, `PUT /bookings/{id}/status`, `POST /bookings/{id}/cancel`, `PUT /bookings/{id}/payment` |
+| `/admin/rooms` | SCRUM-51 | Rooms list, add/edit modal with validation, delete with confirmation (409 banner if the room has upcoming bookings) | `GET /rooms?hotelId=`, `POST /rooms`, `PUT /rooms/{id}`, `DELETE /rooms/{id}` |
+
+Loading and status feedback (SCRUM-55 / SCRUM-35): `src/components/ui/` has `Spinner`
+(`LoadingBlock`, `LoadingButton`), `Toast` (`useToast()`), `Modal` and `Alert`. All API
+calls go through `src/lib/apiClient.js`, which unwraps the `{ data, meta, warnings }`
+envelope and turns errors into `ApiError` (`status`, `code`, `message`, `fieldErrors`).
+
+Admins are sent to `/admin` after login; guests who open `/admin` see an "Admins only" page.
+
+---
+
 # React + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
