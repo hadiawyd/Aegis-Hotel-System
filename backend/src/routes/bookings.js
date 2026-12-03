@@ -277,13 +277,20 @@ router.post(
     });
 
     try {
+      // Re-checks the room is still active under a share lock, so a booking cannot slip in
+      // while DELETE /rooms/:id is deactivating the room (that holds FOR UPDATE on it).
       const inserted = await query(
         `INSERT INTO bookings (hotel_id, room_id, guest_id, start_time, end_time, total_cost, idempotency_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         SELECT r.hotel_id, r.room_id, $2, $3, $4, $5, $6
+         FROM rooms r
+         WHERE r.room_id = $1 AND r.is_active = TRUE
+         FOR SHARE OF r
          RETURNING booking_id`,
-        [room.hotel_id, room.room_id, guestId, startDate.toISOString(), endDate.toISOString(),
-          totalCost, idempotencyKey]
+        [room.room_id, guestId, startDate.toISOString(), endDate.toISOString(), totalCost, idempotencyKey]
       );
+      if (inserted.rowCount === 0) {
+        return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+      }
       const bookingId = inserted.rows[0].booking_id;
       res.location(`/bookings/${bookingId}`);
       return res.status(201).json({

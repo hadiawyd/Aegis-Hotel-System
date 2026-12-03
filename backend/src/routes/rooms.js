@@ -1,14 +1,19 @@
 // Rooms, per the Aegis API Reference v3.0.0 (Deliverable 4, section 5).
 //
-//   GET /rooms   Public. Search and filter rooms (Hotel.searchRooms(criteria)).
+//   GET    /rooms           Public. Search and filter rooms (Hotel.searchRooms(criteria)).
+//   POST   /rooms           Admin. Add a room to the Admin's hotel.
+//   PUT    /rooms/:roomId   Admin (own hotel). Update a room.
+//   DELETE /rooms/:roomId   Admin (own hotel). Deactivate a room (soft delete, BR-11).
 import { Router } from 'express';
-import { query } from '../config/db.js';
+import { pool, query } from '../config/db.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   parseNonNegativeNumber,
   parsePagination,
   parsePositiveInt,
   parseTimestampWithOffset,
+  sendError,
   sendPage,
   validationError,
 } from '../utils/http.js';
@@ -144,6 +149,219 @@ router.get(
       page,
       limit,
       totalItems: countResult.rows[0].total,
+    });
+  })
+);
+
+// ---------- Admin room management ----------
+
+const ROOM_COLUMNS = `room_id, hotel_id, room_number, room_type, capacity,
+  price_per_hour::float8 AS price_per_hour, description`;
+
+const MAX_PRICE = 99999999.99; // NUMERIC(10,2)
+
+const roomNumberTaken = (res) =>
+  sendError(res, 409, 'ROOM_NUMBER_EXISTS', 'Room number already exists in this hotel.', [
+    { field: 'roomNumber', issue: 'Room number already exists.' },
+  ]);
+
+/**
+ * Validates room fields (API Reference 5.5). With `partial`, every field is optional but at
+ * least one is required (5.6). Returns { details, values } where values holds only the
+ * fields that were sent, normalised for the database.
+ */
+function validateRoomBody(body, { partial }) {
+  const details = [];
+  const values = {};
+  const has = (key) => Object.prototype.hasOwnProperty.call(body, key);
+  const required = (key) => !partial || has(key);
+
+  if (required('roomNumber')) {
+    const v = typeof body.roomNumber === 'string' ? body.roomNumber.trim() : '';
+    if (!v || v.length > 20) {
+      details.push({ field: 'roomNumber', issue: 'Room number is required (1–20 characters).' });
+    } else {
+      values.room_number = v;
+    }
+  }
+
+  if (required('roomType')) {
+    if (!ROOM_TYPES.includes(body.roomType)) {
+      details.push({ field: 'roomType', issue: `Must be one of ${ROOM_TYPES.join(', ')}.` });
+    } else {
+      values.room_type = body.roomType;
+    }
+  }
+
+  if (required('pricePerHour')) {
+    const price = parseNonNegativeNumber(body.pricePerHour);
+    const twoDecimals = price !== null && Math.abs(price * 100 - Math.round(price * 100)) < 1e-6;
+    if (price === null || price <= 0 || price > MAX_PRICE || !twoDecimals) {
+      details.push({ field: 'pricePerHour', issue: 'Price must be greater than 0, with at most 2 decimal places.' });
+    } else {
+      values.price_per_hour = price;
+    }
+  }
+
+  if (required('capacity')) {
+    const capacity = parsePositiveInt(body.capacity);
+    if (!capacity || capacity > 1000) {
+      details.push({ field: 'capacity', issue: 'Capacity must be a whole number of at least 1.' });
+    } else {
+      values.capacity = capacity;
+    }
+  }
+
+  if (has('description')) {
+    if (body.description !== null && typeof body.description !== 'string') {
+      details.push({ field: 'description', issue: 'Must be a string.' });
+    } else if (typeof body.description === 'string' && body.description.length > 2000) {
+      details.push({ field: 'description', issue: 'Must be at most 2000 characters.' });
+    } else {
+      values.description = body.description?.trim() || null;
+    }
+  }
+
+  if (partial && details.length === 0 && Object.keys(values).length === 0) {
+    details.push({
+      field: 'roomNumber',
+      issue: 'Provide at least one of roomNumber, roomType, pricePerHour, capacity, description.',
+    });
+  }
+  return { details, values };
+}
+
+/**
+ * Locks an active room for update inside `client`'s transaction and checks ownership.
+ * Sends 422 / 404 / 403 and returns null when the caller cannot act on it.
+ */
+async function lockOwnRoom(client, req, res) {
+  const roomId = parsePositiveInt(req.params.roomId);
+  if (!roomId) {
+    validationError(res, [{ field: 'roomId', issue: 'Must be a positive integer.' }]);
+    return null;
+  }
+  const { rows } = await client.query(
+    `SELECT ${ROOM_COLUMNS} FROM rooms WHERE room_id = $1 AND is_active = TRUE FOR UPDATE`,
+    [roomId]
+  );
+  if (rows.length === 0) {
+    sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+    return null;
+  }
+  if (rows[0].hotel_id !== Number(req.user.hotel_id)) {
+    sendError(res, 403, 'FORBIDDEN', 'Admins can only manage their own hotel.');
+    return null;
+  }
+  return rows[0];
+}
+
+/** Runs `fn(client)` in a transaction; rolls back if it returns without committing. */
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('ROLLBACK').catch(() => {}); // no-op after COMMIT
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// POST /rooms — add a room to the Admin's own hotel (API Reference 5.5).
+// Body: roomNumber*, roomType*, pricePerHour*, capacity*, description.
+router.post(
+  '/',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { details, values } = validateRoomBody(req.body ?? {}, { partial: false });
+    if (details.length > 0) return validationError(res, details);
+
+    try {
+      const { rows } = await query(
+        `INSERT INTO rooms (hotel_id, room_number, room_type, price_per_hour, capacity, description)
+         VALUES ($1, $2, $3::room_type, $4, $5, $6)
+         RETURNING ${ROOM_COLUMNS}`,
+        [
+          Number(req.user.hotel_id),
+          values.room_number,
+          values.room_type,
+          values.price_per_hour,
+          values.capacity,
+          values.description ?? null,
+        ]
+      );
+      res.location(`/rooms/${rows[0].room_id}`);
+      return res.status(201).json({ data: toRoom(rows[0]), warnings: [] });
+    } catch (err) {
+      if (err.code === '23505') return roomNumberTaken(res);
+      throw err;
+    }
+  })
+);
+
+// PUT /rooms/:roomId — update a room (API Reference 5.6). All fields optional, at least one.
+// Changing pricePerHour does not change totalCost of existing bookings (it is stored per booking).
+router.put(
+  '/:roomId',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    const { details, values } = validateRoomBody(req.body ?? {}, { partial: true });
+    if (details.length > 0) return validationError(res, details);
+
+    return inTransaction(async (client) => {
+      const room = await lockOwnRoom(client, req, res);
+      if (!room) return undefined;
+
+      const columns = Object.keys(values);
+      const casts = { room_type: '::room_type' };
+      const sets = columns.map((col, i) => `${col} = $${i + 2}${casts[col] ?? ''}`);
+      try {
+        const { rows } = await client.query(
+          `UPDATE rooms SET ${sets.join(', ')} WHERE room_id = $1 RETURNING ${ROOM_COLUMNS}`,
+          [room.room_id, ...columns.map((col) => values[col])]
+        );
+        await client.query('COMMIT');
+        return res.status(200).json({ data: toRoom(rows[0]), warnings: [] });
+      } catch (err) {
+        if (err.code === '23505') return roomNumberTaken(res);
+        throw err;
+      }
+    });
+  })
+);
+
+// DELETE /rooms/:roomId — deactivate a room (soft delete, BR-11; API Reference 5.7).
+// Refused while the room has upcoming active bookings. Past bookings keep pointing at it.
+router.delete(
+  '/:roomId',
+  requireAuth,
+  requireAdmin,
+  asyncHandler(async (req, res) => {
+    return inTransaction(async (client) => {
+      const room = await lockOwnRoom(client, req, res);
+      if (!room) return undefined;
+
+      const upcoming = await client.query(
+        `SELECT 1 FROM bookings
+         WHERE room_id = $1 AND status IN ('Confirmed', 'CheckedIn') AND end_time > now()
+         LIMIT 1`,
+        [room.room_id]
+      );
+      if (upcoming.rowCount > 0) {
+        return sendError(res, 409, 'ROOM_HAS_UPCOMING_BOOKINGS',
+          `Room ${room.room_number} has upcoming bookings and cannot be deleted.`);
+      }
+
+      await client.query('UPDATE rooms SET is_active = FALSE WHERE room_id = $1', [room.room_id]);
+      await client.query('COMMIT');
+      return res.status(200).json({ data: { message: 'Room deleted.' }, warnings: [] });
     });
   })
 );
