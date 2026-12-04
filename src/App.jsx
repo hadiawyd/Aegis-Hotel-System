@@ -1,26 +1,30 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
-
-// Temporary placeholder components
-const HomePlaceholder = () => (
-  <div className="flex h-full items-center justify-center py-20">
-    <h2 className="text-3xl font-bold text-gray-700">Dashboard / Home Screen</h2>
-  </div>
-);
-
-const LoginPlaceholder = () => (
-  <div className="flex h-full items-center justify-center py-20">
-    <h2 className="text-3xl font-bold text-blue-600">Login Form Will Go Here</h2>
-  </div>
-);
+import Login from './components/Login';
+import Register from './components/Register';
+import Profile from './components/Profile';
+import Home from './pages/Home';
+import RoomDetails from './pages/RoomDetails';
+import MyBookings from './pages/MyBookings';
+import AdminDashboard from './pages/AdminDashboard';
+import NotFound from './pages/NotFound';
 
 export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Layout />}>
-          <Route index element={<HomePlaceholder />} />
-          <Route path="login" element={<LoginPlaceholder />} />
+        {/* Auth screens (no navbar) */}
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
+
+        {/* Main app screens (with navbar) */}
+        <Route element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="rooms/:roomId" element={<RoomDetails />} />
+          <Route path="bookings" element={<MyBookings />} />
+          <Route path="profile" element={<Profile />} />
+          <Route path="admin" element={<AdminDashboard />} />
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
     </BrowserRouter>

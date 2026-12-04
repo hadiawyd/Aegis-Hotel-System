@@ -38,3 +38,21 @@ export const requireAuth = async (req, res, next) => {
     return next(err);
   }
 };
+
+/**
+ * Must run after requireAuth. Rejects any caller whose token role is not Admin
+ * with 403 FORBIDDEN (API Reference 1.3). Admins are always tied to one hotel.
+ */
+export const requireAdmin = (req, res, next) => {
+  const forbidden = (message) =>
+    res.status(403).json({ error: { code: 403, errorCode: 'FORBIDDEN', message, details: [] } });
+
+  if (req.user?.role !== 'Admin') {
+    return forbidden('Admin access required.');
+  }
+  const hotelId = Number(req.user.hotel_id);
+  if (!Number.isInteger(hotelId) || hotelId <= 0) {
+    return forbidden('Admin account is not assigned to a hotel.');
+  }
+  return next();
+};
