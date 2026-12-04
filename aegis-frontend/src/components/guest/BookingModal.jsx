@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { API_URL, getToken } from "../../api";
 
-const USE_MOCK = true;
+const USE_MOCK = false;
 
 export default function BookingModal({ room, checkIn, checkOut, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);

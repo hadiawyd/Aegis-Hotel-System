@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { MOCK_MY_BOOKINGS } from "./mockBookingData";
 import { API_URL, getToken } from "../../api";
 
-const USE_MOCK = true; // Flip to false once Rida's backend routes are live
+const USE_MOCK = false; // Flip to false once Rida's backend routes are live
 
 export default function MyReservationsTab() {
   const [bookings, setBookings] = useState([]);

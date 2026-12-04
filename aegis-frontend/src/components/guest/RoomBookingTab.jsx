@@ -3,7 +3,7 @@ import BookingModal from "./BookingModal";
 import { MOCK_ROOMS } from "./mockBookingData";
 import { API_URL } from "../../api";
 
-const USE_MOCK = true;
+const USE_MOCK = false;
 
 export default function RoomBookingTab({ onBookingCreated }) {
   const [checkInDate, setCheckInDate] = useState("2026-12-05");
@@ -14,7 +14,40 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [banner, setBanner] = useState("");
 
   const getIsoRange = () => {
-    const start = new Date(`${checkInDate}T14:00:00Z`); const end = new Date(start);  if (staySlot === "day-use") { end.setUTCHours(20, 0, 0, 0); } else if (staySlot === "2-nights") { end.setUTCDate(end.getUTCDate() + 2); end.setUTCHours(12, 0, 0, 0); } else { end.setUTCDate(end.getUTCDate() + 1); end.setUTCHours(12, 0, 0, 0); }  return { checkIn: start.toISOString(), checkOut: end.toISOString(), }; };  const fetchAvailableRooms = async () => { setLoading(true); const { checkIn, checkOut } = getIsoRange();  if (USE_MOCK) { setTimeout(() => { setRooms(MOCK_ROOMS); setLoading(false); }, 200); return; }  try { const res = await fetch( `${API_URL}/api/rooms?check_in=${encodeURIComponent(checkIn)}&check_out=${encodeURIComponent(checkOut)}`
+    const start = new Date(`${checkInDate}T14:00:00.000Z`);
+    const end = new Date(start);
+
+    if (staySlot === "day-use") {
+      end.setUTCHours(20, 0, 0, 0);
+    } else if (staySlot === "2-nights") {
+      end.setUTCDate(end.getUTCDate() + 2);
+      end.setUTCHours(12, 0, 0, 0);
+    } else {
+      end.setUTCDate(end.getUTCDate() + 1);
+      end.setUTCHours(12, 0, 0, 0);
+    }
+
+    return {
+      checkIn: start.toISOString().replace(".000Z", "Z"),
+      checkOut: end.toISOString().replace(".000Z", "Z"),
+    };
+  };
+
+  const fetchAvailableRooms = async () => {
+    setLoading(true);
+    const { checkIn, checkOut } = getIsoRange();
+
+    if (USE_MOCK) {
+      setTimeout(() => {
+        setRooms(MOCK_ROOMS);
+        setLoading(false);
+      }, 200);
+      return;
+    }
+
+    try {
+      const res = await fetch(
+        `${API_URL}/api/rooms?check_in=${encodeURIComponent(checkIn)}&check_out=${encodeURIComponent(checkOut)}`
       );
       const data = await res.json();
       setRooms(data.rooms || []);
@@ -139,7 +172,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
         checkOut={checkOut}
         onClose={() => setSelectedRoom(null)}
         onSuccess={(newBooking) => {
-          setBanner(`Reservation confirmed for ${selectedRoom.room_type} (Room${selectedRoom.room_number})!`);
+          setBanner(\`Reservation confirmed for \${selectedRoom.room_type} (Room \${selectedRoom.room_number})!\`);
           if (onBookingCreated) onBookingCreated(newBooking);
         }}
       />
