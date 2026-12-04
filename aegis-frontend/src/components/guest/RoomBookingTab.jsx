@@ -50,7 +50,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
         `${API_URL}/api/rooms?check_in=${encodeURIComponent(checkIn)}&check_out=${encodeURIComponent(checkOut)}`
       );
       const data = await res.json();
-      setRooms(data.rooms || []);
+      setRooms(data.data || []);
     } catch (err) {
       console.error("Failed to fetch rooms:", err);
     } finally {
@@ -63,7 +63,10 @@ export default function RoomBookingTab({ onBookingCreated }) {
   }, [checkInDate, staySlot]);
 
   const { checkIn, checkOut } = getIsoRange();
-  const nightsMultiplier = staySlot === "2-nights" ? 2 : 1;
+  const durationHours = Math.max(
+    1,
+    Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 3600000)
+  );
 
   return (
     <div className="space-y-6">
@@ -117,23 +120,30 @@ export default function RoomBookingTab({ onBookingCreated }) {
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {rooms.map((room) => (
+          {rooms.map((room) => {
+            const roomId = room.roomId ?? room.room_id;
+            const roomNumber = room.roomNumber ?? room.room_number;
+            const roomType = room.roomType ?? room.room_type;
+            const hourlyRate = Number(room.pricePerHour ?? room.base_price ?? 0);
+            const estimatedSubtotal = hourlyRate * durationHours;
+
+            return (
             <div
-              key={room.room_id}
+              key={roomId}
               className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
             >
               <div>
                 <div className="flex items-center justify-between">
                   <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                    Room {room.room_number}
+                    Room {roomNumber}
                   </span>
                   <span className="text-xs font-medium uppercase text-emerald-600">
-                    {room.status}
+                    Available
                   </span>
                 </div>
-                <h3 className="mt-3 text-lg font-bold text-slate-800">{room.room_type}</h3>
+                <h3 className="mt-3 text-lg font-bold text-slate-800">{roomType}</h3>
                 <p className="mt-0.5 text-xs font-medium text-blue-600">
-                  {room.package_name || "Best Available Rate"}
+                  {room.description || "Best Available Rate"}
                 </p>
                 <p className="mt-1 text-sm text-slate-500">
                   Capacity: Up to {room.capacity} guests
@@ -143,17 +153,20 @@ export default function RoomBookingTab({ onBookingCreated }) {
               <div className="mt-5 flex items-center justify-between border-t pt-4">
                 <div>
                   <span className="text-lg font-bold text-slate-900">
-                    PKR {(Number(room.base_price) * nightsMultiplier).toLocaleString()}
+                    PKR {estimatedSubtotal.toLocaleString()}
                   </span>
                   <span className="block text-[11px] text-slate-500">
-                    Cost for {nightsMultiplier} {nightsMultiplier > 1 ? "nights" : "night"}
+                    Est. room subtotal ({durationHours} hrs @ PKR {hourlyRate.toLocaleString()}/hr)
                   </span>
                 </div>
                 <button
                   onClick={() =>
                     setSelectedRoom({
                       ...room,
-                      calculated_price: Number(room.base_price) * nightsMultiplier,
+                      roomId,
+                      roomNumber,
+                      roomType,
+                      calculated_price: estimatedSubtotal,
                     })
                   }
                   className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
@@ -162,9 +175,10 @@ export default function RoomBookingTab({ onBookingCreated }) {
                 </button>
               </div>
             </div>
-          ))}
-        </div>
-      )}
+          );
+        })}
+      </div>
+    )}
 
       <BookingModal
         room={selectedRoom}
@@ -172,7 +186,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
         checkOut={checkOut}
         onClose={() => setSelectedRoom(null)}
         onSuccess={(newBooking) => {
-          setBanner(`Reservation confirmed for ${selectedRoom.room_type} (Room ${selectedRoom.room_number})!`);
+          setBanner(`Reservation confirmed for ${selectedRoom.roomType} (Room ${selectedRoom.roomNumber})!`);
           if (onBookingCreated) onBookingCreated(newBooking);
         }}
       />

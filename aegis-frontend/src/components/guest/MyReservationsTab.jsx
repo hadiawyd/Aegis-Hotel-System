@@ -9,6 +9,11 @@ export default function MyReservationsTab() {
   const [loading, setLoading] = useState(true);
   const [cancellingId, setCancellingId] = useState(null);
 
+  const authHeaders = () => {
+    const token = getToken();
+    return token ? { "x-access-token": token } : {};
+  };
+
   const fetchMyBookings = async () => {
     setLoading(true);
     if (USE_MOCK) {
@@ -18,11 +23,11 @@ export default function MyReservationsTab() {
     }
 
     try {
-      const res = await fetch(`${API_URL}/api/bookings/my`, {
-        headers: { Authorization: `Bearer ${getToken()}` },
+      const res = await fetch(`${API_URL}/api/bookings`, {
+        headers: authHeaders(),
       });
       const data = await res.json();
-      setBookings(data.bookings || []);
+      setBookings(data.data || []);
     } catch (err) {
       console.error("Failed to load reservations:", err);
     } finally {
@@ -40,7 +45,7 @@ export default function MyReservationsTab() {
 
     if (USE_MOCK) {
       setBookings((prev) =>
-        prev.map((b) => (b.booking_id === bookingId ? { ...b, status: "cancelled" } : b))
+        prev.map((b) => (b.bookingId ?? b.booking_id) === bookingId ? { ...b, status: "cancelled" } : b)
       );
       setCancellingId(null);
       return;
@@ -48,18 +53,21 @@ export default function MyReservationsTab() {
 
     try {
       const res = await fetch(`${API_URL}/api/bookings/${bookingId}/cancel`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${getToken()}` },
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+                    ...authHeaders(),
+        },
+        body: JSON.stringify({ reason: "Cancelled by guest"}),
       });
 
       if (!res.ok) {
-        const data = await res.json();
-        alert(data.error || "Unable to cancel booking.");
+        const data = await res.json().catch(() => ({}));
+        alert(data?.error?.message || data?.error || "Unable to cancel booking.");
         return;
       }
 
       setBookings((prev) =>
-        prev.map((b) => (b.booking_id === bookingId ? { ...b, status: "cancelled" } : b))
+        prev.map((b) => (b.bookingId ?? b.booking_id) === bookingId ? { ...b, status: "cancelled" } : b)
       );
     } catch (err) {
       alert("Network error cancelling reservation.");
@@ -68,8 +76,8 @@ export default function MyReservationsTab() {
     }
   };
 
-  const activeBookings = bookings.filter((b) => b.status === "confirmed");
-  const pastBookings = bookings.filter((b) => b.status !== "confirmed");
+  const activeBookings = bookings.filter((b) => (b.status || "").toLowerCase() === "confirmed");
+  const pastBookings = bookings.filter((b) => (b.status || "").toLowerCase() !== "confirmed");
 
   if (loading) return <p className="text-sm text-slate-500">Loading your reservations...</p>;
 
@@ -83,37 +91,45 @@ export default function MyReservationsTab() {
           </p>
         ) : (
           <div className="space-y-3">
-            {activeBookings.map((b) => (
+            {activeBookings.map((b) => {
+              const id = b.bookingId ?? b.booking_id;
+              const roomNum = b.roomNumber ?? b.room_number ?? b.roomId ?? b.room_id;
+              const roomType = b.roomType ?? b.room_type ?? "";
+              const startVal = b.startTime ?? b.check_in_time;
+              const endVal = b.endTime ?? b.check_out_time;
+              
+              return (
               <div
-                key={b.booking_id}
+                key={id}
                 className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
               >
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-800">
-                      Room {b.room_number} — {b.room_type}
+                      Room {roomNum}{roomType ? ` — ${roomType}` : ""}    
                     </span>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                       {b.status}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    {new Date(b.check_in_time).toLocaleString()} →{" "}
-                    {new Date(b.check_out_time).toLocaleString()}
+                    {new Date(startVal).toLocaleString()} →{" "}
+                    {new Date(endVal).toLocaleString()}
                   </p>
                 </div>
 
                 <button
-                  onClick={() => handleCancel(b.booking_id)}
-                  disabled={cancellingId === b.booking_id}
+                  onClick={() => handleCancel(id)}
+                  disabled={cancellingId === id}
                   className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
                 >
-                  {cancellingId === b.booking_id ? "Cancelling..." : "Cancel Booking"}
+                  {cancellingId === id ? "Cancelling..." : "Cancel Booking"}
                 </button>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          })}
+        </div>
+      )}
       </section>
 
       <section>
@@ -122,22 +138,29 @@ export default function MyReservationsTab() {
           <p className="text-sm text-slate-500">No past reservations.</p>
         ) : (
           <div className="space-y-2">
-            {pastBookings.map((b) => (
+            {pastBookings.map((b) => {
+              const id = b.bookingId ?? b.booking_id;
+              const roomNum = b.roomNumber ?? b.room_number ?? b.roomId ?? b.room_id;
+              const roomType = b.roomType ?? b.room_type ?? "";
+              const startVal = b.startTime ?? b.check_in_time;
+              const normalizedStatus = (b.status || "").toLowerCase();
+              
+              return (
               <div
-                key={b.booking_id}
+                key={id}
                 className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"
               >
                 <div>
                   <span className="font-medium text-slate-700">
-                    Room {b.room_number} ({b.room_type})
+                    Room {roomNum}{roomType ? ` (${roomType})` : ""}
                   </span>
                   <p className="text-xs text-slate-500">
-                    {new Date(b.check_in_time).toLocaleDateString()}
+                    {new Date(startVal).toLocaleDateString()}
                   </p>
                 </div>
                 <span
                   className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    b.status === "cancelled"
+                    normalizedStatus === "cancelled"
                       ? "bg-red-100 text-red-700"
                       : "bg-slate-200 text-slate-700"
                   }`}
@@ -145,8 +168,9 @@ export default function MyReservationsTab() {
                   {b.status}
                 </span>
               </div>
-            ))}
-          </div>
+            );
+          })}
+        </div>
         )}
       </section>
     </div>

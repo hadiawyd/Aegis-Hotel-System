@@ -9,28 +9,31 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
 
   if (!room) return null;
 
-  const finalPrice = room.calculated_price ?? room.base_price;
-
+  const roomId = room.roomId ?? room.room_id;
+  const roomNumber = room.roomNumber ?? room.room_number;
+  const roomType = room.roomType ?? room.room_type;
+  const finalPrice = room.calculated_price ?? room.pricePerHour ?? room.base_price ?? 0;
+  
   const handleConfirmBooking = async () => {
     setLoading(true);
     setError("");
 
     if (USE_MOCK) {
       setTimeout(() => {
-        if (room.room_id === 101 && checkIn.includes("2026-12-05")) {
+        if (roomId === 101 && checkIn.includes("2026-12-05")) {
           setError("Room is already booked for this time slot.");
           setLoading(false);
           return;
         }
 
         const mockCreated = {
-          booking_id: Math.floor(Math.random() * 900) + 100,
-          room_id: room.room_id,
-          room_number: room.room_number,
-          room_type: room.room_type,
-          check_in_time: checkIn,
-          check_out_time: checkOut,
-          total_price: finalPrice,
+          bookingId: Math.floor(Math.random() * 900) + 100,
+          roomId,
+          roomNumber,
+          roomType,
+          startTime: checkIn,
+          endTime: checkOut,
+          totalCost: finalPrice,
           status: "confirmed",
         };
         setLoading(false);
@@ -41,28 +44,35 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
     }
 
     try {
-      const response = await fetch(`${API_URL}/api/bookings`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}`,
-        },
+      const token = getToken();
+      const headers = {"Content-Type": "application/json"};
+      if (token) headers["x-access-token"] = token;
+      const response = await fetch(`${API_URL}/api/bookings`, { method: "POST", headers,
         body: JSON.stringify({
-          room_id: room.room_id,
-          check_in_time: checkIn,
-          check_out_time: checkOut,
+          roomId,
+          startTime: checkIn,
+          endTime: checkOut,
         }),
       });
 
       const data = await response.json();
+      const message = 
+        data?.error?.message ||
+        (Array.isArray(data?.error?.details) && data.error.details[0]?.issue) ||
+        data?.error ||
+        "Failed to confirm Reservation.";
 
       if (response.status === 409) {
-        setError(data.error || "Room is already booked for this time slot.");
+        setError(message);
         setLoading(false);
         return;
       }
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to confirm reservation.");
+        throw new Error(message);
       }
 
-      onSuccess(data.booking);
+      onSuccess(data.data);
       onClose();
     } catch (err) {
       setError(err.message);
@@ -88,7 +98,7 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
         <div className="space-y-2 text-sm text-slate-600">
           <div className="flex justify-between">
             <span className="font-medium text-slate-700">Room Type:</span>
-            <span>{room.room_type} (Room {room.room_number})</span>
+            <span>{roomType} (Room {roomNumber})</span>
           </div>
           <div className="flex justify-between">
             <span className="font-medium text-slate-700">Rate Package:</span>
