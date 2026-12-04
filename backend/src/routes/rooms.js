@@ -81,18 +81,42 @@ router.get(
       details.push({ field: 'maxPrice', issue: 'Must be greater than or equal to minPrice.' });
     }
 
-    // startTime and endTime: both or neither (BR-1 to BR-3).
-    let startDate = null;
-    let endDate = null;
-    if (has('startTime') !== has('endTime')) {
-      details.push({ field: has('startTime') ? 'endTime' : 'startTime', issue: 'Give both startTime and endTime, or neither.' });
-    } else if (has('startTime')) {
-      startDate = parseTimestampWithOffset(q.startTime);
-      endDate = parseTimestampWithOffset(q.endTime);
-      if (!startDate) details.push({ field: 'startTime', issue: 'Must be an ISO-8601 date-time with a UTC offset.' });
-      if (!endDate) details.push({ field: 'endTime', issue: 'Must be an ISO-8601 date-time with a UTC offset.' });
-      if (startDate && endDate && endDate <= startDate) {
-        details.push({ field: 'endTime', issue: 'endTime must be strictly greater than startTime.' });
+    // check_in + check_out (Scrum 42) or startTime + endTime (API Ref 5.1): both or neither.
+    const rawCheckIn = has('check_in') ? q.check_in : q.startTime;
+    const rawCheckOut = has('check_out') ? q.check_out : q.endTime;
+    const hasCheckIn = rawCheckIn !== undefined;
+    const hasCheckOut = rawCheckOut !== undefined;
+    const inField = has('check_in') ? 'check_in' : 'startTime';
+    const outField = has('check_in') || has('check_out') ? 'check_out' : 'endTime';
+
+    let checkInDate = null;
+    let checkOutDate = null;
+
+    if (hasCheckIn !== hasCheckOut) {
+      details.push({
+        field: hasCheckIn ? outField : inField,
+        issue: `Give both ${inField} and ${outField}, or neither.`,
+      });
+    } else if (hasCheckIn) {
+      checkInDate = parseTimestampWithOffset(rawCheckIn);
+      checkOutDate = parseTimestampWithOffset(rawCheckOut);
+      if (!checkInDate) {
+        details.push({
+          field: inField,
+          issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+        });
+      }
+      if (!checkOutDate) {
+        details.push({
+          field: outField,
+          issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+        });
+      }
+      if (checkInDate && checkOutDate && checkOutDate <= checkInDate) {
+        details.push({
+          field: outField,
+          issue: `${outField} must be strictly greater than ${inField}.`,
+        });
       }
     }
 
@@ -119,10 +143,10 @@ router.get(
     if (minCapacity) conditions.push(`r.capacity >= ${param(minCapacity)}`);
     if (minPrice !== null) conditions.push(`r.price_per_hour >= ${param(minPrice)}`);
     if (maxPrice !== null) conditions.push(`r.price_per_hour <= ${param(maxPrice)}`);
-    if (startDate) {
+    if (checkInDate && checkOutDate) {
       conditions.push(NO_OVERLAPPING_BOOKING(
-        `${param(startDate.toISOString())}::timestamptz`,
-        `${param(endDate.toISOString())}::timestamptz`
+        `${param(checkInDate.toISOString())}::timestamptz`,
+        `${param(checkOutDate.toISOString())}::timestamptz`
       ));
     }
 
