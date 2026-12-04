@@ -172,7 +172,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
         checkOut={checkOut}
         onClose={() => setSelectedRoom(null)}
         onSuccess={(newBooking) => {
-          setBanner(\`Reservation confirmed for \${selectedRoom.room_type} (Room \${selectedRoom.room_number})!\`);
+          setBanner(`Reservation confirmed for ${selectedRoom.room_type} (Room ${selectedRoom.room_number})!`);
           if (onBookingCreated) onBookingCreated(newBooking);
         }}
       />
