@@ -11,7 +11,7 @@ import { getSessionUser, getToken } from "./api";
 
 function homeFor() {
   if (!getToken()) return "/login";
-  return getSessionUser()?.role === "Admin" ? "/admin" : "/profile";
+  return getSessionUser()?.role === "Admin" ? "/admin" : "/dashboard";
 }
 
 export default function App() {

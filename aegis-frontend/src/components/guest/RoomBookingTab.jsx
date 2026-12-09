@@ -47,7 +47,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
 
     try {
       const res = await fetch(
-        `${API_URL}/api/rooms?check_in=${encodeURIComponent(checkIn)}&check_out=${encodeURIComponent(checkOut)}`
+        `${API_URL}/rooms?startTime=${encodeURIComponent(checkIn)}&endTime=${encodeURIComponent(checkOut)}&limit=100`
       );
       const data = await res.json();
       setRooms(data.data || []);

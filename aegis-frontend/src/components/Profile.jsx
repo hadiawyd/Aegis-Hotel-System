@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { clearToken, getToken } from '../api';
 import { request } from '../lib/apiClient';
 import { LoadingBlock } from './ui/Spinner';
@@ -106,6 +106,13 @@ export default function Profile() {
           <Row label="Date of Birth" value={user.date_of_birth} />
           <Row label="CNIC" value={user.cnic} />
         </dl>
+
+        <Link
+          to={user.role === 'Admin' ? '/admin' : '/dashboard'}
+          className="mt-6 block rounded-lg bg-blue-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-blue-700"
+        >
+          {user.role === 'Admin' ? 'Go to admin dashboard' : 'Search & book rooms'}
+        </Link>
       </div>
     </div>
   );

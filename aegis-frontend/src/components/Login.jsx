@@ -44,7 +44,7 @@ export default function Login() {
 
       if (errorToast.current) toast.dismiss(errorToast.current);
       toast.success(`Welcome back${user.name ? `, ${user.name}` : ''}!`);
-      navigate(user.role === 'Admin' ? '/admin' : '/profile');
+      navigate(user.role === 'Admin' ? '/admin' : '/dashboard');
     } catch (err) {
       if (err.status === 429) {
         setWaitSeconds(err.retryAfter || 60);

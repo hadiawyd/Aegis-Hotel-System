@@ -6,15 +6,26 @@ const hashToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 
 /**
- * Requires a valid `Authorization: Bearer <jwt>` header.
+ * Reads the JWT from `x-access-token` (the header documented in API Reference 1) or from
+ * `Authorization: Bearer <jwt>`. Returns null when neither is present.
+ */
+const readToken = (req) => {
+  const apiKey = req.get('x-access-token');
+  if (typeof apiKey === 'string' && apiKey.trim()) return apiKey.trim();
+
+  const [scheme, token] = (req.headers.authorization ?? '').split(' ');
+  return scheme === 'Bearer' && token ? token : null;
+};
+
+/**
+ * Requires a valid JWT in `x-access-token` or `Authorization: Bearer`.
  * Also rejects tokens that were revoked (stored in token_denylist).
  */
 export const requireAuth = async (req, res, next) => {
   try {
-    const header = req.headers.authorization ?? '';
-    const [scheme, token] = header.split(' ');
+    const token = readToken(req);
 
-    if (scheme !== 'Bearer' || !token) {
+    if (!token) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
