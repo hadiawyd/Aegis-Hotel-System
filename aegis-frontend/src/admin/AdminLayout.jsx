@@ -8,6 +8,9 @@ import { useToast } from '../components/ui/Toast';
 const links = [
   { to: '/admin', label: 'Reservations', end: true },
   { to: '/admin/rooms', label: 'Rooms' },
+  { to: '/admin/amenities', label: 'Amenities' },
+  { to: '/admin/reviews', label: 'Reviews' },
+  { to: '/admin/hotel', label: 'Hotel settings' },
 ];
 
 /**
@@ -78,9 +81,9 @@ export default function AdminLayout() {
     <div className="min-h-screen bg-gray-50 text-gray-900">
       <header className="border-b border-gray-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
             <span className="text-xl font-bold text-blue-600">Aegis</span>
-            <nav className="flex gap-1">
+            <nav className="flex flex-wrap gap-1">
               {links.map(({ to, label, end }) => (
                 <NavLink
                   key={to}
