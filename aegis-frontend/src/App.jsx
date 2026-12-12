@@ -8,6 +8,9 @@ import AdminBookings from "./admin/AdminBookings";
 import AdminRooms from "./admin/AdminRooms";
 import { ToastProvider } from "./components/ui/Toast";
 import { getSessionUser, getToken } from "./api";
+import HotelsPage from "./components/public/HotelsPage";
+import HotelDetailsPage from "./components/public/HotelDetailsPage";
+import RoomDetailsPage from "./components/public/RoomDetailsPage";
 
 function homeFor() {
   if (!getToken()) return "/login";
@@ -20,6 +23,9 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Navigate to={homeFor()} replace />} />
+        <Route path="/hotels" element={<HotelsPage />} />
+        <Route path="/hotels/:hotelId" element={<HotelDetailsPage />} />
+        <Route path="/rooms/:roomId" element={<RoomDetailsPage />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
           <Route path="/profile" element={<Profile />} />

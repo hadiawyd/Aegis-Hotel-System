@@ -1,81 +1,92 @@
-import React, { useState } from "react";
-import { API_URL, getToken } from "../../api";
-
-const USE_MOCK = false;
+import { useEffect, useState } from "react";
+import { request, formatPKR } from "../../lib/apiClient";
 
 export default function BookingModal({ room, checkIn, checkOut, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quote, setQuote] = useState(null);
   const [error, setError] = useState("");
+
+  // Stable Idempotency-Key per modal open so double-clicks cannot book twice
+  const [idempotencyKey] = useState(() =>
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+
+  const roomId = room?.roomId ?? room?.room_id;
+  const roomNumber = room?.roomNumber ?? room?.room_number;
+  const roomType = room?.roomType ?? room?.room_type;
+  const fallbackRoomCharge = Number(room?.calculated_price ?? room?.pricePerHour ?? 0);
+
+  useEffect(() => {
+    if (!roomId || !checkIn || !checkOut) return;
+    let cancelled = false;
+    setQuoteLoading(true);
+    setQuote(null);
+    setError("");
+
+    request("/bookings/quote", {
+      method: "POST",
+      body: {
+        roomId,
+        startTime: checkIn,
+        endTime: checkOut,
+      },
+    })
+      .then(({ data }) => {
+        if (!cancelled) setQuote(data);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || "Unable to fetch price quote.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setQuoteLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [roomId, checkIn, checkOut]);
 
   if (!room) return null;
 
-  const roomId = room.roomId ?? room.room_id;
-  const roomNumber = room.roomNumber ?? room.room_number;
-  const roomType = room.roomType ?? room.room_type;
-  const finalPrice = room.calculated_price ?? room.pricePerHour ?? room.base_price ?? 0;
-  
+  const roomCharge = Number(
+    quote?.roomCharge ?? quote?.room_charge ?? quote?.subtotal ?? fallbackRoomCharge
+  );
+  const serviceCharge = Number(
+    quote?.serviceCharge ?? quote?.service_charge ?? 0
+  );
+  const taxAmount = Number(
+    quote?.tax ?? quote?.taxAmount ?? quote?.tax_amount ?? 0
+  );
+  const totalCost = Number(
+    quote?.totalCost ?? quote?.total_cost ?? quote?.total ?? roomCharge + serviceCharge + taxAmount
+  );
+
   const handleConfirmBooking = async () => {
     setLoading(true);
     setError("");
 
-    if (USE_MOCK) {
-      setTimeout(() => {
-        if (roomId === 101 && checkIn.includes("2026-12-05")) {
-          setError("Room is already booked for this time slot.");
-          setLoading(false);
-          return;
-        }
-
-        const mockCreated = {
-          bookingId: Math.floor(Math.random() * 900) + 100,
-          roomId,
-          roomNumber,
-          roomType,
-          startTime: checkIn,
-          endTime: checkOut,
-          totalCost: finalPrice,
-          status: "confirmed",
-        };
-        setLoading(false);
-        onSuccess(mockCreated);
-        onClose();
-      }, 300);
-      return;
-    }
-
     try {
-      const token = getToken();
-      const headers = {"Content-Type": "application/json"};
-      if (token) headers["x-access-token"] = token;
-      const response = await fetch(`${API_URL}/api/bookings`, { method: "POST", headers,
-        body: JSON.stringify({
+      const { data } = await request("/bookings", {
+        method: "POST",
+        headers: {
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: {
           roomId,
           startTime: checkIn,
           endTime: checkOut,
-        }),
+        },
       });
 
-      const data = await response.json();
-      const message = 
-        data?.error?.message ||
-        (Array.isArray(data?.error?.details) && data.error.details[0]?.issue) ||
-        data?.error ||
-        "Failed to confirm Reservation.";
-
-      if (response.status === 409) {
-        setError(message);
-        setLoading(false);
-        return;
-      }
-
-      if (!response.ok) {
-        throw new Error(message);
-      }
-
-      onSuccess(data.data);
+      onSuccess(data);
       onClose();
     } catch (err) {
-      setError(err.message);
+      setError(err.message || "Failed to confirm reservation.");
     } finally {
       setLoading(false);
     }
@@ -85,36 +96,57 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
         <div className="mb-4 flex items-center justify-between border-b pb-3">
-          <h3 className="text-lg font-bold text-slate-800">Review & Submit Reservation</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">✕</button>
+          <h3 className="text-lg font-bold text-slate-800">Review &amp; Confirm Reservation</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600">
+            ✕
+          </button>
         </div>
 
         {error && (
           <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-            <strong>Booking Conflict:</strong> {error}
+            <strong>Notice:</strong> {error}
           </div>
         )}
 
         <div className="space-y-2 text-sm text-slate-600">
           <div className="flex justify-between">
-            <span className="font-medium text-slate-700">Room Type:</span>
-            <span>{roomType} (Room {roomNumber})</span>
+            <span className="font-medium text-slate-700">Room:</span>
+            <span>
+              {roomType} (Room {roomNumber})
+            </span>
           </div>
           <div className="flex justify-between">
-            <span className="font-medium text-slate-700">Rate Package:</span>
-            <span className="text-blue-700">{room.package_name || "Best Available Rate"}</span>
+            <span className="font-medium text-slate-700">Check-In (PKT):</span>
+            <span>{new Date(checkIn).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })}</span>
           </div>
           <div className="flex justify-between">
-            <span className="font-medium text-slate-700">Check-In (2:00 PM):</span>
-            <span>{new Date(checkIn).toLocaleString()}</span>
+            <span className="font-medium text-slate-700">Check-Out (PKT):</span>
+            <span>{new Date(checkOut).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="font-medium text-slate-700">Check-Out (12:00 PM):</span>
-            <span>{new Date(checkOut).toLocaleString()}</span>
-          </div>
-          <div className="flex justify-between border-t pt-2 text-base font-bold text-slate-900">
-            <span>Total Cost:</span>
-            <span>PKR {Number(finalPrice).toLocaleString()}</span>
+
+          <div className="mt-3 space-y-1.5 border-t border-slate-200 pt-3">
+            {quoteLoading ? (
+              <p className="text-xs text-slate-500">Calculating exact quote breakdown...</p>
+            ) : (
+              <>
+                <div className="flex justify-between">
+                  <span>Room Charge</span>
+                  <span className="font-medium text-slate-800">{formatPKR(roomCharge)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Service Charge</span>
+                  <span className="font-medium text-slate-800">{formatPKR(serviceCharge)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Tax</span>
+                  <span className="font-medium text-slate-800">{formatPKR(taxAmount)}</span>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-bold text-slate-900">
+                  <span>Total</span>
+                  <span>{formatPKR(totalCost)}</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -128,7 +160,7 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
           </button>
           <button
             onClick={handleConfirmBooking}
-            disabled={loading}
+            disabled={loading || quoteLoading}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {loading ? "Confirming..." : "Confirm Booking"}
