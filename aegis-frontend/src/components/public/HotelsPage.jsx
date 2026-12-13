@@ -71,13 +71,13 @@ export default function HotelsPage() {
 
       <main className="mx-auto max-w-6xl px-4 py-8">
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Hotels, Room Categories &amp; Amenities</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Our Hotels</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Browse all hotels, compare Single, Double, and Suite room types, and explore included amenities without logging in.
+            See what each hotel offers and the rooms you can book. No account needed to look around.
           </p>
         </div>
 
-        {loading && <p className="text-sm text-slate-500">Loading hotels, rooms, and amenities...</p>}
+        {loading && <p className="text-sm text-slate-500">Loading hotels...</p>}
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
