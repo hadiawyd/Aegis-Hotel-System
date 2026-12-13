@@ -1,7 +1,24 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import BookingModal from "./BookingModal";
+import { AmenityIcon } from "./amenityIcons";
 import { request, normalizeRoom, formatPKR } from "../../lib/apiClient";
+
+// Small icon for one amenity. The full name lives on the room details page, so here it's
+// only a tooltip.
+function AmenityBadge({ amenity }) {
+  return (
+    <span
+      title={amenity.name}
+      aria-label={amenity.name}
+      className="flex h-6 w-6 items-center justify-center rounded-md bg-slate-100 text-slate-600"
+    >
+      <AmenityIcon name={amenity.name} iconUrl={amenity.iconUrl} className="h-4 w-4" letter />
+    </span>
+  );
+}
+
+const MAX_AMENITY_ICONS = 6;
 
 function getTomorrowKarachiDate() {
   const karachiTomorrowMs = Date.now() + (5 + 24) * 3600 * 1000;
@@ -49,6 +66,8 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedRoom, setSelectedRoom] = useState(null);
+  // hotelId -> amenities, loaded once per hotel that shows up in the results
+  const [amenitiesByHotel, setAmenitiesByHotel] = useState({});
   const [banner, setBanner] = useState("");
 
   const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, staySlot);
@@ -89,6 +108,33 @@ export default function RoomBookingTab({ onBookingCreated }) {
   useEffect(() => {
     fetchAvailableRooms();
   }, [fetchAvailableRooms]);
+
+  // Amenity icons for the cards. One request per hotel we haven't loaded yet.
+  useEffect(() => {
+    const missing = [...new Set(rooms.map((r) => r.hotelId))].filter(
+      (id) => id && amenitiesByHotel[id] === undefined
+    );
+    if (missing.length === 0) return;
+    let cancelled = false;
+    missing.forEach((id) => {
+      request(`/hotels/${id}/amenities`, { query: { limit: 100 } })
+        .then(({ data }) => {
+          if (cancelled) return;
+          const list = (Array.isArray(data) ? data : []).map((a) => ({
+            name: a.name ?? "",
+            iconUrl: a.iconUrl ?? a.icon_url ?? "",
+          }));
+          setAmenitiesByHotel((prev) => ({ ...prev, [id]: list }));
+        })
+        .catch(() => {
+          // no icons for this hotel, the card still works without them
+          if (!cancelled) setAmenitiesByHotel((prev) => ({ ...prev, [id]: [] }));
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rooms, amenitiesByHotel]);
 
   // The cities for the location filter come from the hotels themselves.
   useEffect(() => {
@@ -340,9 +386,28 @@ export default function RoomBookingTab({ onBookingCreated }) {
                       </Link>
                     </div>
                     <h3 className="mt-3 text-lg font-bold text-slate-800">{room.roomType}</h3>
+                    {(room.hotelName || room.hotelLocation) && (
+                      <p className="mt-0.5 text-sm font-medium text-slate-700">
+                        {room.hotelName}
+                        {room.hotelName && room.hotelLocation ? " · " : ""}
+                        {room.hotelLocation}
+                      </p>
+                    )}
                     <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
                       {room.description || "Standard room amenities included."}
                     </p>
+                    {(amenitiesByHotel[room.hotelId] ?? []).length > 0 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Amenities">
+                        {amenitiesByHotel[room.hotelId].slice(0, MAX_AMENITY_ICONS).map((a) => (
+                          <AmenityBadge key={a.name} amenity={a} />
+                        ))}
+                        {amenitiesByHotel[room.hotelId].length > MAX_AMENITY_ICONS && (
+                          <span className="text-xs text-slate-500">
+                            +{amenitiesByHotel[room.hotelId].length - MAX_AMENITY_ICONS}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <p className="mt-2 text-sm text-slate-500">
                       Capacity: Up to {room.capacity} {room.capacity === 1 ? "guest" : "guests"}
                     </p>

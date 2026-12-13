@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { request, formatPKR } from '../../lib/apiClient';
 import { getToken } from '../../api';
 import PublicNav from './PublicNav';
+import { AmenityIcon } from '../guest/amenityIcons';
 
 const ROOM_TYPE_ORDER = ['Single', 'Double', 'Suite'];
 
@@ -212,11 +213,9 @@ export default function HotelsPage() {
                           key={a.amenityId ?? a.amenity_id ?? idx}
                           className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
                         >
-                          {a.iconUrl ? (
-                            <img src={a.iconUrl} alt="" className="mt-0.5 h-4 w-4 shrink-0 object-contain" />
-                          ) : (
-                            <span className="mt-0.5 text-emerald-600">✓</span>
-                          )}
+                          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-blue-600">
+                            <AmenityIcon name={a.name} iconUrl={a.iconUrl ?? a.icon_url} className="h-4 w-4" />
+                          </span>
                           <div>
                             <p className="font-semibold text-slate-800">{a.name}</p>
                             {a.description && (

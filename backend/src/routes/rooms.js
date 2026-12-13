@@ -56,6 +56,7 @@ const toRoom = (row) => ({
   capacity: row.capacity,
   pricePerHour: row.price_per_hour,
   description: row.description,
+  ...(row.hotel_name !== undefined && { hotelName: row.hotel_name, hotelLocation: row.hotel_location }),
 });
 
 const toAmenity = (row) => ({
@@ -218,7 +219,8 @@ function searchRooms({ requireTimeRange }) {
     const countResult = await query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, params);
     const { rows } = await query(
       `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
-              r.price_per_hour::float8 AS price_per_hour, r.description
+              r.price_per_hour::float8 AS price_per_hour, r.description,
+              h.name AS hotel_name, h.location AS hotel_location
        ${from}
        WHERE ${where}
        ORDER BY ${orderBy}
@@ -355,7 +357,8 @@ router.get(
 
     const { rows } = await query(
       `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
-              r.price_per_hour::float8 AS price_per_hour, r.description
+              r.price_per_hour::float8 AS price_per_hour, r.description,
+              h.name AS hotel_name, h.location AS hotel_location
        FROM rooms r
        INNER JOIN hotels h ON h.hotel_id = r.hotel_id
        WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,

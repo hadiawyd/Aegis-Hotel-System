@@ -133,6 +133,8 @@ export function normalizeRoom(r) {
     capacity: Number(pick(r, 'capacity') ?? 0),
     pricePerHour: Number(pick(r, 'pricePerHour', 'price_per_hour') ?? 0),
     description: pick(r, 'description') ?? '',
+    hotelName: pick(r, 'hotelName', 'hotel_name') ?? '',
+    hotelLocation: pick(r, 'hotelLocation', 'hotel_location') ?? '',
   };
 }
 

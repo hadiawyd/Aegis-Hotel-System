@@ -199,7 +199,10 @@ function validateRoom(body, partial) {
   return details;
 }
 
-const publicRoom = ({ active, ...r }) => r;
+const publicRoom = ({ active, ...r }) => {
+  const h = hotels.find((x) => x.hotelId === r.hotelId);
+  return { ...r, hotelName: h?.name, hotelLocation: h?.location };
+};
 
 function adminBooking(b) {
   const room = rooms.find((r) => r.roomId === b.roomId);

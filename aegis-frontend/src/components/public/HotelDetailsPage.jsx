@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { request, normalizeRoom, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import { AmenityIcon } from '../guest/amenityIcons';
 
 export default function HotelDetailsPage() {
   const { hotelId } = useParams();
@@ -135,20 +136,9 @@ export default function HotelDetailsPage() {
                           key={a.amenityId ?? a.amenity_id ?? idx}
                           className="flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
                         >
-                          {iconUrl ? (
-                            <img
-                              src={iconUrl}
-                              alt={a.name}
-                              className="h-6 w-6 shrink-0 rounded object-contain"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                              ✓
-                            </span>
-                          )}
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center text-blue-600">
+                            <AmenityIcon name={a.name} iconUrl={iconUrl} className="h-5 w-5" />
+                          </span>
                           <div>
                             <p className="text-sm font-semibold text-slate-800">{a.name}</p>
                             {a.description && (
