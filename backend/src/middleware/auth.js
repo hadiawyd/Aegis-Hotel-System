@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/db.js';
+import { sendError } from '../utils/http.js';
 
 const hashToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
@@ -26,7 +27,7 @@ export const requireAuth = async (req, res, next) => {
     const token = readToken(req);
 
     if (!token) {
-      return res.status(401).json({ error: 'Authentication required' });
+      return sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.');
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
@@ -36,7 +37,7 @@ export const requireAuth = async (req, res, next) => {
       [hashToken(token)]
     );
     if (rowCount > 0) {
-      return res.status(401).json({ error: 'Token has been revoked' });
+      return sendError(res, 401, 'UNAUTHORIZED', 'Token has been revoked.');
     }
 
     req.user = payload;
@@ -44,7 +45,7 @@ export const requireAuth = async (req, res, next) => {
     return next();
   } catch (err) {
     if (err.name === 'TokenExpiredError' || err.name === 'JsonWebTokenError') {
-      return res.status(401).json({ error: 'Invalid or expired token' });
+      return sendError(res, 401, 'UNAUTHORIZED', 'Invalid or expired token.');
     }
     return next(err);
   }

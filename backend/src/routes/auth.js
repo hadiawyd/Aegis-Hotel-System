@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/db.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { sendError, validationError } from '../utils/http.js';
 
 const router = Router();
 
@@ -31,22 +32,22 @@ function validateRegistration(body) {
   const cnic = asString(body.cnic);
 
   if (name.length < 2 || name.length > 100) {
-    details.push('name must be 2-100 characters');
+    details.push({ field: 'name', issue: 'Must be 2-100 characters.' });
   }
   if (!EMAIL_RE.test(email) || email.length > 254) {
-    details.push('email must be a valid address');
+    details.push({ field: 'email', issue: 'Must be a valid address.' });
   }
   if (password.length < 8) {
-    details.push('password must be at least 8 characters');
+    details.push({ field: 'password', issue: 'Must be at least 8 characters.' });
   }
   if (phone.length < 7 || phone.length > 20) {
-    details.push('phone must be 7-20 characters');
+    details.push({ field: 'phone', issue: 'Must be 7-20 characters.' });
   }
   if (!isRealPastDate(dateOfBirth)) {
-    details.push('date_of_birth must be a real past date (YYYY-MM-DD)');
+    details.push({ field: 'date_of_birth', issue: 'Must be a real past date (YYYY-MM-DD).' });
   }
   if (!CNIC_RE.test(cnic)) {
-    details.push('cnic must be exactly 13 digits');
+    details.push({ field: 'cnic', issue: 'Must be exactly 13 digits.' });
   }
 
   return { details, values: { name, email, password, phone, dateOfBirth, cnic } };
@@ -58,7 +59,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const { details, values } = validateRegistration(req.body ?? {});
     if (details.length > 0) {
-      return res.status(400).json({ error: 'Validation failed', details });
+      return validationError(res, details);
     }
 
     const key = process.env.CNIC_ENCRYPTION_KEY;
@@ -92,7 +93,9 @@ router.post(
     } catch (err) {
       // Case-insensitive unique index on email (uq_users_email).
       if (err.code === '23505') {
-        return res.status(409).json({ error: 'Email already registered' });
+        return sendError(res, 409, 'EMAIL_EXISTS', 'Email already registered.', [
+          { field: 'email', issue: 'Email already registered.' },
+        ]);
       }
       throw err;
     }
@@ -108,7 +111,10 @@ router.post(
       typeof req.body?.password === 'string' ? req.body.password : '';
 
     if (!email || !password) {
-      return res.status(400).json({ error: 'email and password are required' });
+      return validationError(res, [
+        ...(email ? [] : [{ field: 'email', issue: 'Email is required.' }]),
+        ...(password ? [] : [{ field: 'password', issue: 'Password is required.' }]),
+      ]);
     }
 
     const { rows } = await query(
@@ -121,7 +127,7 @@ router.post(
     const user = rows[0];
     // Generic message either way so callers cannot probe registered emails.
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return sendError(res, 401, 'INVALID_CREDENTIALS', 'Invalid credentials.');
     }
 
     const secret = process.env.JWT_SECRET;
