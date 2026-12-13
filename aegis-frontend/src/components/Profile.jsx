@@ -135,6 +135,7 @@ export default function Profile() {
     try {
       await request('/users/me/password', {
         method: 'PUT',
+        keepSession: true,
         body: {
           currentPassword,
           newPassword,

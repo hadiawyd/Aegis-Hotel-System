@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { pool } from './config/db.js';
 import { sendError } from './utils/http.js';
+import { authRateLimit, apiRateLimit } from './middleware/rateLimit.js';
 import { isConnectionError } from './utils/dbErrors.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
@@ -10,7 +11,7 @@ import roomsRoutes from './routes/rooms.js';
 import bookingsRoutes from './routes/bookings.js';
 import hotelsRoutes from './routes/hotels.js';
 import amenitiesRoutes from './routes/amenities.js';
-import reviewsRoutes from './routes/reviews.js';
+import reviewsRoutes, { bookingReviewsRouter } from './routes/reviews.js';
 
 // Kept separate from server.js so tests can start the app on a random port.
 const app = express();
@@ -32,15 +33,19 @@ app.get('/health', async (_req, res) => {
   }
 });
 
+// Rate limits: /health stays open for monitoring, /auth is stricter than the rest.
+app.use('/auth', authRateLimit);
+app.use(apiRateLimit);
+
 app.use('/auth', authRoutes);
 app.use('/users', userRoutes);
 // API Reference v3.0.0 paths (sections 5 and 6), used by the frontend.
 app.use('/rooms', roomsRoutes);
 app.use('/bookings', bookingsRoutes);
+app.use('/bookings/:bookingId/reviews', bookingReviewsRouter);
 // Older /api/* paths kept so existing callers keep working.
 app.use('/api/rooms', roomsRoutes);
 app.use('/api/bookings', bookingsRoutes);
-// Still empty, filled in by later stories.
 app.use('/hotels', hotelsRoutes);
 app.use('/amenities', amenitiesRoutes);
 app.use('/reviews', reviewsRoutes);

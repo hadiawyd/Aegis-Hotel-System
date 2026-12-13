@@ -112,6 +112,12 @@ function quoteFor(room, hotel, start, end) {
 }
 
 const publicAmenity = ({ active, ...a }) => a;
+
+// GET/PUT /users/me shape (API Reference 3.1): camelCase, CNIC masked.
+const toProfile = (u) => ({
+  userId: u.user_id, name: u.name, email: u.email, phone: u.phone ?? null,
+  dateOfBirth: u.date_of_birth ?? null, cnicNo: u.cnic ?? null, role: u.role, hotelId: u.hotel_id ?? null,
+});
 const ACTIVE_BOOKING = ['Confirmed', 'CheckedIn', 'Completed'];
 
 function validateHotel(body) {
@@ -222,18 +228,18 @@ export async function mockFetch(pathWithQuery, init) {
   // --- auth (shape matches the current backend) ---
   if (method === 'POST' && path === '/auth/login') {
     const u = users.find((x) => x.email === String(body.email ?? '').toLowerCase());
-    if (!u || body.password !== 'Password1') return respond(401, { error: 'Invalid credentials' });
-    return respond(200, {
-      token: `mock-token-${u.user_id}`,
-      user: { user_id: u.user_id, name: u.name, email: u.email, role: u.role, hotel_id: u.hotel_id },
+    if (!u || body.password !== 'Password1') return fail(401, 'INVALID_CREDENTIALS', 'Invalid credentials.');
+    return ok({
+      token: `mock-token-${u.user_id}`, expiresIn: 3600, role: u.role,
+      userId: u.user_id, hotelId: u.hotel_id, mustChangePassword: false,
     });
   }
   if (method === 'POST' && path === '/auth/register') {
     if (users.some((x) => x.email === String(body.email).toLowerCase()))
-      return respond(409, { error: 'Email already registered' });
+      return fail(409, 'EMAIL_ALREADY_EXISTS', 'Email is already registered.', [{ field: 'email', issue: 'Email is already registered.' }]);
     const u = { user_id: users.length + 200, role: 'Guest', hotel_id: null, ...body };
     users.push(u);
-    return respond(201, { user: { user_id: u.user_id, role: 'Guest' } });
+    return respond(201, { data: { userId: u.user_id, role: 'Guest' }, warnings: [] });
   }
   if (method === 'POST' && path === '/auth/logout') return ok({ message: 'Logged out.' });
 
@@ -279,7 +285,7 @@ export async function mockFetch(pathWithQuery, init) {
 
   if (!me) return fail(401, 'UNAUTHORIZED', 'Authentication required.');
 
-  if (method === 'GET' && path === '/users/me') return respond(200, me);
+  if (method === 'GET' && path === '/users/me') return ok(toProfile(me));
   if (method === 'PUT' && path === '/users/me') {
     const details = [];
     const extra = Object.keys(body).filter((k) => !['name', 'phone'].includes(k));
@@ -290,14 +296,16 @@ export async function mockFetch(pathWithQuery, init) {
       details.push({ field: 'phone', issue: 'Phone must be 7-20 characters.' });
     if (details.length) return fail(422, 'VALIDATION_ERROR', 'Validation failed.', details);
     Object.assign(me, body.name !== undefined && { name: body.name.trim() }, body.phone !== undefined && { phone: body.phone });
-    return ok(me);
+    return ok(toProfile(me));
   }
   if (method === 'PUT' && path === '/users/me/password') {
     if (body.currentPassword !== 'Password1')
-      return fail(422, 'VALIDATION_ERROR', 'Validation failed.', [{ field: 'currentPassword', issue: 'Current password is incorrect.' }]);
+      return fail(401, 'INVALID_CREDENTIALS', 'Current password is incorrect.', [{ field: 'currentPassword', issue: 'Current password is incorrect.' }]);
     if (!/^(?=.*[A-Z])(?=.*\d).{8,}$/.test(body.newPassword ?? ''))
       return fail(422, 'VALIDATION_ERROR', 'Validation failed.', [{ field: 'newPassword', issue: 'At least 8 characters with 1 uppercase letter and 1 digit.' }]);
-    return ok({ message: 'Password changed.' });
+    if (body.newPassword === body.currentPassword)
+      return fail(422, 'VALIDATION_ERROR', 'Validation failed.', [{ field: 'newPassword', issue: 'Must differ from the current password.' }]);
+    return ok({ message: 'Password updated.' });
   }
 
   const isAdmin = me.role === 'Admin';
