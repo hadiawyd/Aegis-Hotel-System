@@ -35,13 +35,15 @@ export default function PublicNav() {
     <header className="border-b border-slate-200 bg-white">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div className="flex items-center gap-6">
-          <Link to={isGuest ? '/dashboard' : '/hotels'} className="text-xl font-bold text-blue-600">
+          <Link to={isAdmin ? '/admin' : isGuest ? '/dashboard' : '/hotels'} className="text-xl font-bold text-blue-600">
             Aegis
           </Link>
           <nav className="flex items-center gap-4 text-sm font-medium text-slate-600">
-            <Link to="/hotels" className={linkCls(onHotels)}>
-              Hotels
-            </Link>
+            {!isAdmin && (
+              <Link to="/hotels" className={linkCls(onHotels)}>
+                Hotels
+              </Link>
+            )}
             {isGuest && (
               <>
                 <Link to="/dashboard" className={linkCls(onBooking)}>

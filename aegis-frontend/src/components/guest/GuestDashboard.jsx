@@ -39,6 +39,8 @@ export default function GuestDashboard() {
   }, [token, user?.name, navigate]);
 
   if (!token) return <Navigate to="/login" replace />;
+  // admins manage bookings from the admin portal, they don't book rooms
+  if (user?.role === "Admin") return <Navigate to="/admin" replace />;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">

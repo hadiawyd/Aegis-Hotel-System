@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { getToken } from '../../api';
+import { getSessionUser, getToken } from '../../api';
 import { request, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
 import { AmenityIcon } from '../guest/amenityIcons';
@@ -117,12 +117,14 @@ export default function RoomDetailsPage() {
 
                   <div className="text-right">
                     <p className="text-2xl font-bold text-slate-900">{formatPKR(pricePerHour)}/hr</p>
-                    <Link
-                      to={getToken() ? '/dashboard' : '/login'}
-                      className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                    >
-                      {getToken() ? 'Book in Dashboard' : 'Log in to Book'}
-                    </Link>
+                    {getSessionUser()?.role !== 'Admin' && (
+                      <Link
+                        to={getToken() ? '/dashboard' : '/login'}
+                        className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                      >
+                        {getToken() ? 'Book in Dashboard' : 'Log in to Book'}
+                      </Link>
+                    )}
                   </div>
                 </div>
 

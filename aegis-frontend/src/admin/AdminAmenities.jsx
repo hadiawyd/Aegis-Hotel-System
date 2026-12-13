@@ -5,6 +5,7 @@ import Modal from '../components/ui/Modal';
 import Alert, { FieldError } from '../components/ui/Alert';
 import { LoadingBlock, LoadingButton } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
+import { AmenityIcon as SharedAmenityIcon } from '../components/guest/amenityIcons';
 import {
   EMPTY_AMENITY,
   ICON_PREFIX,
@@ -21,16 +22,11 @@ import {
 
 const inputCls = 'w-full rounded-md border border-gray-300 p-2 text-sm focus:border-blue-500 focus:outline-none';
 
-/** The icon, or the first letter when there is no icon or it fails to load. */
+/** Same icon the guest pages show, in a small box so the list lines up. */
 function AmenityIcon({ url, name }) {
-  const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [url]);
-  if (url && !broken) {
-    return <img src={url} alt="" onError={() => setBroken(true)} className="h-8 w-8 shrink-0 rounded object-contain" />;
-  }
   return (
-    <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-blue-50 text-sm font-semibold text-blue-700">
-      {(name || '?').trim().charAt(0).toUpperCase()}
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-blue-50 text-blue-700">
+      <SharedAmenityIcon name={name} iconUrl={url} className="h-5 w-5" letter />
     </span>
   );
 }

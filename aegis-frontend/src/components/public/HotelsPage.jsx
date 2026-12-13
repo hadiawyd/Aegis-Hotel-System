@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { request, formatPKR } from '../../lib/apiClient';
-import { getToken } from '../../api';
+import { getSessionUser, getToken } from '../../api';
 import PublicNav from './PublicNav';
 import { AmenityIcon } from '../guest/amenityIcons';
 
@@ -12,6 +12,7 @@ export default function HotelsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const token = getToken();
+  const isAdmin = getSessionUser()?.role === 'Admin';
 
   useEffect(() => {
     let cancelled = false;
@@ -135,12 +136,14 @@ export default function HotelsPage() {
                     >
                       Policies &amp; Reviews →
                     </Link>
-                    <Link
-                      to={token ? '/dashboard' : '/login'}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      Book Now
-                    </Link>
+                    {!isAdmin && (
+                      <Link
+                        to={token ? '/dashboard' : '/login'}
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                      >
+                        Book Now
+                      </Link>
+                    )}
                   </div>
                 </div>
 

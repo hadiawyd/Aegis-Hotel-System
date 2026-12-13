@@ -24,6 +24,21 @@ export default function AdminLayout() {
   const [admin, setAdmin] = useState(() => getSessionUser());
   const [loading, setLoading] = useState(() => !getSessionUser()?.hotelId);
   const token = getToken();
+  const [hotelName, setHotelName] = useState('');
+
+  // Show the hotel's name in the bar instead of its number. Not critical if it fails.
+  useEffect(() => {
+    if (!token || !admin?.hotelId) return;
+    let cancelled = false;
+    request(`/hotels/${admin.hotelId}`)
+      .then(({ data }) => {
+        if (!cancelled) setHotelName(data?.name ?? '');
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, admin?.hotelId]);
 
   // Older sessions might not have the user saved, so fetch it once.
   useEffect(() => {
@@ -102,9 +117,18 @@ export default function AdminLayout() {
           </div>
           <div className="flex items-center gap-3 text-sm">
             <span className="text-gray-600">
-              {admin.name ?? 'Admin'} <span className="text-gray-400">· Hotel #{admin.hotelId}</span>
+              {admin.name ?? 'Admin'}{' '}
+              <span className="text-gray-400">· {hotelName || `Hotel #${admin.hotelId}`}</span>
             </span>
-            <button onClick={logout} className="text-gray-500 hover:text-red-600">Log out</button>
+            <Link to="/profile" className="rounded-md px-2.5 py-1 font-medium text-blue-600 hover:bg-blue-50">
+              Profile
+            </Link>
+            <button
+              onClick={logout}
+              className="rounded-md px-2.5 py-1 font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
+            >
+              Logout
+            </button>
           </div>
         </div>
       </header>

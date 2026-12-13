@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { request, normalizeRoom, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import { getSessionUser } from '../../api';
 import { AmenityIcon } from '../guest/amenityIcons';
 
 export default function HotelDetailsPage() {
@@ -87,12 +88,14 @@ export default function HotelDetailsPage() {
                       {hotel.phone ? ` · ${hotel.phone}` : ''}
                     </p>
                   </div>
-                  <Link
-                    to="/dashboard"
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    Book a Room
-                  </Link>
+                  {getSessionUser()?.role !== 'Admin' && (
+                    <Link
+                      to="/dashboard"
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                    >
+                      Book a Room
+                    </Link>
+                  )}
                 </div>
 
                 {hotel.description && (
