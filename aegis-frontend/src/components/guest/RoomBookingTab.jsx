@@ -31,24 +31,22 @@ function addDaysToDateStr(dateStr, days) {
   return dt.toISOString().slice(0, 10);
 }
 
-function buildKarachiIsoRange(checkInDate, staySlot) {
+// Check-in is 2 PM PKT. Checking out on a later date means 12 PM that day,
+// checking out on the same date is a day-use slot that ends at 8 PM.
+function buildKarachiIsoRange(checkInDate, checkOutDate) {
   const checkIn = `${checkInDate}T14:00:00+05:00`;
-  let checkOut;
-
-  if (staySlot === "day-use") {
-    checkOut = `${checkInDate}T20:00:00+05:00`;
-  } else if (staySlot === "2-nights") {
-    checkOut = `${addDaysToDateStr(checkInDate, 2)}T12:00:00+05:00`;
-  } else {
-    checkOut = `${addDaysToDateStr(checkInDate, 1)}T12:00:00+05:00`;
-  }
-
+  const checkOut =
+    checkOutDate > checkInDate
+      ? `${checkOutDate}T12:00:00+05:00`
+      : `${checkInDate}T20:00:00+05:00`;
   return { checkIn, checkOut };
 }
 
 export default function RoomBookingTab({ onBookingCreated }) {
   const [checkInDate, setCheckInDate] = useState(() => getTomorrowKarachiDate());
-  const [staySlot, setStaySlot] = useState("1-night");
+  const [checkOutDate, setCheckOutDate] = useState(() =>
+    addDaysToDateStr(getTomorrowKarachiDate(), 1)
+  );
 
   // Server-side filters and sorting (Task 3)
   const [roomType, setRoomType] = useState("All");
@@ -70,7 +68,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [amenitiesByHotel, setAmenitiesByHotel] = useState({});
   const [banner, setBanner] = useState("");
 
-  const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, staySlot);
+  const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, checkOutDate);
 
   const fetchAvailableRooms = useCallback(async () => {
     setLoading(true);
@@ -178,14 +176,21 @@ export default function RoomBookingTab({ onBookingCreated }) {
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
         <div className="flex flex-wrap items-end gap-4">
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <label
+              htmlFor="check-in-date"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+            >
               Check-In Date (2:00 PM PKT)
             </label>
             <input
+              id="check-in-date"
               type="date"
               value={checkInDate}
               onChange={(e) => {
-                setCheckInDate(e.target.value);
+                const next = e.target.value;
+                setCheckInDate(next);
+                // keep check-out from landing before the new check-in
+                if (next && checkOutDate < next) setCheckOutDate(next);
                 setPage(1);
               }}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
@@ -193,21 +198,28 @@ export default function RoomBookingTab({ onBookingCreated }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Stay Duration / Time Slot (PKT)
+            <label
+              htmlFor="check-out-date"
+              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+            >
+              Check-Out Date (12:00 PM PKT)
             </label>
-            <select
-              value={staySlot}
+            <input
+              id="check-out-date"
+              type="date"
+              value={checkOutDate}
+              min={checkInDate}
               onChange={(e) => {
-                setStaySlot(e.target.value);
+                setCheckOutDate(e.target.value);
                 setPage(1);
               }}
               className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
-            >
-              <option value="1-night">1 Night (2:00 PM – 12:00 PM PKT)</option>
-              <option value="2-nights">2 Nights (2:00 PM – 12:00 PM PKT)</option>
-              <option value="day-use">Day Use Slot (2:00 PM – 8:00 PM PKT)</option>
-            </select>
+            />
+            {checkOutDate <= checkInDate && (
+              <p className="mt-1 text-[11px] text-slate-500">
+                Same day as check-in = day use, 2:00 PM to 8:00 PM.
+              </p>
+            )}
           </div>
 
           <button
