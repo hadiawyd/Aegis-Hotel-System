@@ -104,6 +104,7 @@ describe('RoomBookingTab location filter', () => {
     const user = userEvent.setup();
     renderWithToasts(<RoomBookingTab onBookingCreated={() => {}} />);
 
+    await user.click(screen.getByRole('button', { name: /show options/i }));
     const select = await screen.findByLabelText('Location');
     await waitFor(() => expect(screen.getByRole('option', { name: 'Lahore' })).toBeInTheDocument());
     expect(screen.getAllByRole('option', { name: 'Karachi' })).toHaveLength(1);

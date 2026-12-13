@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { request, formatPKR } from '../../lib/apiClient';
 import { getSessionUser, getToken } from '../../api';
 import PublicNav from './PublicNav';
+import Hero from '../ui/Hero';
 import { AmenityIcon } from '../guest/amenityIcons';
 
 const ROOM_TYPE_ORDER = ['Single', 'Double', 'Suite'];
@@ -27,9 +28,11 @@ export default function HotelsPage() {
         const enriched = await Promise.all(
           baseList.map(async (h) => {
             const id = h.hotelId ?? h.hotel_id;
-            const [detailRes, roomsRes] = await Promise.allSettled([
+            const [detailRes, roomsRes, amenitiesRes] = await Promise.allSettled([
               request(`/hotels/${id}`),
               request('/rooms', { query: { hotelId: id, limit: 100 } }),
+              // GET /hotels/:id doesn't include amenities, they have their own endpoint
+              request(`/hotels/${id}/amenities`, { query: { limit: 100 } }),
             ]);
 
             const detail =
@@ -43,10 +46,15 @@ export default function HotelsPage() {
                   : roomsRes.value.data?.rooms ?? []
                 : [];
 
+            const amenityList =
+              amenitiesRes.status === 'fulfilled' && Array.isArray(amenitiesRes.value.data)
+                ? amenitiesRes.value.data
+                : detail.amenities ?? h.amenities ?? [];
+
             return {
               ...h,
               ...detail,
-              amenities: detail.amenities ?? h.amenities ?? [],
+              amenities: amenityList,
               rooms: roomList,
             };
           })
@@ -70,14 +78,12 @@ export default function HotelsPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <PublicNav />
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Our Hotels</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            See what each hotel offers and the rooms you can book. No account needed to look around.
-          </p>
-        </div>
+      <Hero
+        title="Our Hotels"
+        subtitle="See what each hotel offers and the rooms you can book. No account needed to look around."
+      />
 
+      <main className="mx-auto max-w-6xl px-4 py-8">
         {loading && <p className="text-sm text-slate-500">Loading hotels...</p>}
 
         {error && (
@@ -185,6 +191,28 @@ export default function HotelsPage() {
                                 <p className="mt-1.5 line-clamp-2 text-xs text-slate-500">
                                   {r.description}
                                 </p>
+                              )}
+                              {amenities.length > 0 && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Amenities">
+                                  {amenities.slice(0, 6).map((a, i) => (
+                                    <span
+                                      key={a.amenityId ?? a.amenity_id ?? i}
+                                      title={a.name}
+                                      aria-label={a.name}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-blue-600 ring-1 ring-slate-200"
+                                    >
+                                      <AmenityIcon
+                                        name={a.name}
+                                        iconUrl={a.iconUrl ?? a.icon_url}
+                                        className="h-4 w-4"
+                                        letter
+                                      />
+                                    </span>
+                                  ))}
+                                  {amenities.length > 6 && (
+                                    <span className="text-xs text-slate-500">+{amenities.length - 6}</span>
+                                  )}
+                                </div>
                               )}
                             </div>
 

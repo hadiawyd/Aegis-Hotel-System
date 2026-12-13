@@ -67,6 +67,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
   // hotelId -> amenities, loaded once per hotel that shows up in the results
   const [amenitiesByHotel, setAmenitiesByHotel] = useState({});
   const [banner, setBanner] = useState("");
+  const [showOptions, setShowOptions] = useState(false);
 
   const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, checkOutDate);
 
@@ -173,12 +174,12 @@ export default function RoomBookingTab({ onBookingCreated }) {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="space-y-4 border border-slate-200 bg-white p-6 shadow-xl">
         <div className="flex flex-wrap items-end gap-4">
           <div>
             <label
               htmlFor="check-in-date"
-              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-black"
             >
               Check-In Date (2:00 PM PKT)
             </label>
@@ -193,14 +194,14 @@ export default function RoomBookingTab({ onBookingCreated }) {
                 if (next && checkOutDate < next) setCheckOutDate(next);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="h-11 border border-slate-300 px-3 text-sm text-black focus:border-blue-500 focus:outline-none"
             />
           </div>
 
           <div>
             <label
               htmlFor="check-out-date"
-              className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500"
+              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-black"
             >
               Check-Out Date (12:00 PM PKT)
             </label>
@@ -213,7 +214,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
                 setCheckOutDate(e.target.value);
                 setPage(1);
               }}
-              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+              className="h-11 border border-slate-300 px-3 text-sm text-black focus:border-blue-500 focus:outline-none"
             />
             {checkOutDate <= checkInDate && (
               <p className="mt-1 text-[11px] text-slate-500">
@@ -224,12 +225,22 @@ export default function RoomBookingTab({ onBookingCreated }) {
 
           <button
             onClick={fetchAvailableRooms}
-            className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900"
+            className="h-11 bg-blue-600 px-6 text-sm font-semibold uppercase tracking-wider text-white hover:bg-blue-700"
           >
-            Search Rooms
+            Check Availability
           </button>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setShowOptions((v) => !v)}
+          aria-expanded={showOptions}
+          className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-black hover:text-blue-600"
+        >
+          Show options <span aria-hidden="true">{showOptions ? "▴" : "▾"}</span>
+        </button>
+
+        {showOptions && (
         <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
           <div>
             <label htmlFor="room-location" className="mb-1 block text-xs font-semibold text-slate-500">Location</label>
@@ -354,6 +365,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {banner && (

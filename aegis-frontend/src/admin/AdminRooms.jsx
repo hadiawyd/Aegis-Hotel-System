@@ -168,12 +168,24 @@ export default function AdminRooms() {
 
   return (
     <section>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4">
         <div>
-          <h1 className="text-2xl font-bold">Rooms</h1>
-          <p className="text-sm text-gray-500">Add the rooms guests can book. Availability comes from bookings and is never set by hand.</p>
+          <div className="flex items-baseline gap-3">
+            <h1 className="text-2xl font-bold">Rooms</h1>
+            {meta?.totalItems !== undefined && (
+              <span className="text-sm font-semibold text-gray-500">
+                {meta.totalItems} {meta.totalItems === 1 ? 'room' : 'rooms'}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-sm text-gray-600">
+            Rooms guests can book. A room shows as available whenever it has no booking at that time.
+          </p>
         </div>
-        <button onClick={openAdd} className="rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
+        <button
+          onClick={openAdd}
+          className="h-11 bg-blue-600 px-5 text-sm font-semibold uppercase tracking-wider text-white hover:bg-blue-700"
+        >
           + Add room
         </button>
       </div>

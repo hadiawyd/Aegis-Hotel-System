@@ -1,3 +1,4 @@
+import authBg from '../assets/banner-booking.png';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { setSessionUser, setToken } from '../api';
@@ -73,9 +74,14 @@ export default function Login() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
-      <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200 w-full max-w-md">
-        <h2 className="text-2xl font-bold mb-6 text-center text-blue-600">Login to Aegis</h2>
+    <div
+      className="relative min-h-screen flex items-center justify-center bg-cover p-4"
+      style={{ backgroundImage: `url(${authBg})`, backgroundPosition: 'center' }}
+    >
+      {/* green tint so the card stands out from the photo */}
+      <div className="absolute inset-0 bg-blue-900/70" />
+      <div className="relative bg-white p-8 border-t-4 border-blue-600 shadow-2xl w-full max-w-md">
+        <h2 className="text-2xl font-extrabold uppercase tracking-wide mb-6 text-center text-black">Aegis</h2>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
           <Alert type="error">
@@ -88,7 +94,7 @@ export default function Login() {
           </Alert>
 
           <div>
-            <label htmlFor="email" className="block text-sm text-gray-600 mb-1">Email Address</label>
+            <label htmlFor="email" className="block text-xs font-semibold uppercase tracking-wider text-black mb-1.5">Email Address</label>
             <input
               id="email"
               type="email"
@@ -98,12 +104,12 @@ export default function Login() {
               required
               disabled={submitting}
               placeholder="Enter your email"
-              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
+              className="w-full h-11 border border-gray-300 px-3 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="block text-sm text-gray-600 mb-1">Password</label>
+            <label htmlFor="password" className="block text-xs font-semibold uppercase tracking-wider text-black mb-1.5">Password</label>
             <input
               id="password"
               type="password"
@@ -113,7 +119,7 @@ export default function Login() {
               required
               disabled={submitting}
               placeholder="Enter your password"
-              className="w-full border border-gray-300 rounded-md p-2 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
+              className="w-full h-11 border border-gray-300 px-3 focus:outline-none focus:border-blue-500 disabled:bg-gray-50"
             />
           </div>
 
@@ -122,7 +128,7 @@ export default function Login() {
             loading={submitting}
             loadingText="Logging in…"
             disabled={waitSeconds > 0}
-            className="w-full bg-blue-600 text-white font-semibold py-2 rounded-md hover:bg-blue-700 transition"
+            className="w-full bg-blue-600 text-white font-semibold uppercase tracking-wider h-11 hover:bg-blue-700 transition"
           >
             Login
           </LoadingButton>

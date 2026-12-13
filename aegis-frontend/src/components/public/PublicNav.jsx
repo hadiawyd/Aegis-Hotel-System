@@ -18,7 +18,7 @@ export default function PublicNav() {
   const onHotels = pathname.startsWith('/hotels');
 
   const linkCls = (active) =>
-    active ? 'text-blue-600' : 'hover:text-blue-600';
+    `border-b-2 py-1 ${active ? 'border-blue-600 text-blue-600' : 'border-transparent hover:text-blue-600'}`;
 
   async function handleLogout() {
     try {
@@ -32,13 +32,13 @@ export default function PublicNav() {
   }
 
   return (
-    <header className="border-b border-slate-200 bg-white">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <header className="border-b border-slate-200 bg-white shadow-sm">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
         <div className="flex items-center gap-6">
-          <Link to={isAdmin ? '/admin' : isGuest ? '/dashboard' : '/hotels'} className="text-xl font-bold text-blue-600">
+          <Link to={isAdmin ? '/admin' : isGuest ? '/dashboard' : '/hotels'} className="font-heading text-2xl font-extrabold tracking-tight text-blue-600">
             Aegis
           </Link>
-          <nav className="flex items-center gap-4 text-sm font-medium text-slate-600">
+          <nav className="flex flex-wrap items-center gap-x-8 gap-y-2 text-[13px] font-semibold uppercase tracking-wider text-black">
             {!isAdmin && (
               <Link to="/hotels" className={linkCls(onHotels)}>
                 Hotels
@@ -57,29 +57,31 @@ export default function PublicNav() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-3 text-sm">
+        <div className="ml-auto flex items-center gap-3 text-[13px] uppercase tracking-wider">
           {token ? (
             <>
               {isAdmin && (
                 <Link
                   to="/admin"
-                  className="rounded-lg bg-blue-600 px-3.5 py-1.5 font-medium text-white hover:bg-blue-700"
+                  className="bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
                 >
                   Admin Portal
                 </Link>
               )}
               {isGuest && user?.name && (
-                <span className="font-medium text-slate-700">{user.name}</span>
+                <span className="font-semibold normal-case tracking-normal text-black">{user.name}</span>
               )}
-              <Link
-                to="/profile"
-                className="rounded-md px-2.5 py-1 font-medium text-blue-600 hover:bg-blue-50"
-              >
-                Profile
-              </Link>
+              {pathname !== '/profile' && (
+                <Link
+                  to="/profile"
+                  className="border border-slate-300 px-4 py-2 font-semibold text-black hover:border-blue-600 hover:text-blue-600"
+                >
+                  Profile
+                </Link>
+              )}
               <button
                 onClick={handleLogout}
-                className="rounded-md px-2.5 py-1 font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
+                className="border border-slate-300 px-4 py-2 font-semibold uppercase tracking-wider text-black hover:border-red-500 hover:text-red-600"
               >
                 Logout
               </button>
@@ -88,13 +90,13 @@ export default function PublicNav() {
             <>
               <Link
                 to="/login"
-                className="rounded-lg px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+                className="border border-slate-300 px-4 py-2 font-semibold text-black hover:border-blue-600 hover:text-blue-600"
               >
                 Log in
               </Link>
               <Link
                 to="/register"
-                className="rounded-lg bg-blue-600 px-3.5 py-1.5 font-medium text-white hover:bg-blue-700"
+                className="bg-blue-600 px-4 py-2 font-semibold text-white hover:bg-blue-700"
               >
                 Register
               </Link>

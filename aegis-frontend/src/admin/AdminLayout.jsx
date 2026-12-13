@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom';
 import { clearToken, getSessionUser, getToken, setSessionUser } from '../api';
 import { request } from '../lib/apiClient';
+import Hero from '../components/ui/Hero';
 import { LoadingBlock } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 
@@ -81,6 +82,11 @@ export default function AdminLayout() {
     );
   }
 
+  // each hotel gets its own photo, matched by name (hotel id while the name is still loading)
+  let adminBanner = 'reservations';
+  if (/pearl/i.test(hotelName) || (!hotelName && admin.hotelId === 1)) adminBanner = 'pearl';
+  else if (/avari/i.test(hotelName) || (!hotelName && admin.hotelId === 2)) adminBanner = 'avari';
+
   async function logout() {
     try {
       await request('/auth/logout', { method: 'POST' });
@@ -94,44 +100,54 @@ export default function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <span className="text-xl font-bold text-blue-600">Aegis</span>
-            <nav className="flex flex-wrap gap-1">
+      <header className="border-b border-gray-200 bg-white shadow-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+          <div className="flex flex-wrap items-center gap-x-8 gap-y-2">
+            <span className="font-heading text-2xl font-extrabold tracking-tight text-blue-600">Aegis</span>
+            <nav className="flex flex-wrap items-center gap-x-7 gap-y-2">
               {links.map(({ to, label, end }) => (
                 <NavLink
                   key={to}
                   to={to}
                   end={end}
                   className={({ isActive }) =>
-                    `rounded-md px-3 py-1.5 text-sm font-medium ${
-                      isActive ? 'bg-blue-50 text-blue-700' : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                    `border-b-2 py-1 text-[13px] font-semibold uppercase tracking-wider ${
+                      isActive
+                        ? 'border-blue-600 text-blue-600'
+                        : 'border-transparent text-black hover:text-blue-600'
                     }`
                   }
                 >
                   {label}
                 </NavLink>
               ))}
+              <button
+                onClick={logout}
+                className="border border-slate-300 px-4 py-2 text-[13px] font-semibold uppercase tracking-wider text-black hover:border-red-500 hover:text-red-600"
+              >
+                Logout
+              </button>
+              <Link
+                to="/profile"
+                className="-ml-3 border border-slate-300 px-4 py-2 text-[13px] font-semibold uppercase tracking-wider text-black hover:border-blue-600 hover:text-blue-600"
+              >
+                Profile
+              </Link>
             </nav>
           </div>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-gray-600">
+          <div className="ml-auto flex items-center gap-3 text-[13px]">
+            <span className="font-semibold text-black">
               {admin.name ?? 'Admin'}{' '}
               <span className="text-gray-400">· {hotelName || `Hotel #${admin.hotelId}`}</span>
             </span>
-            <Link to="/profile" className="rounded-md px-2.5 py-1 font-medium text-blue-600 hover:bg-blue-50">
-              Profile
-            </Link>
-            <button
-              onClick={logout}
-              className="rounded-md px-2.5 py-1 font-medium text-slate-500 hover:bg-red-50 hover:text-red-600"
-            >
-              Logout
-            </button>
           </div>
         </div>
       </header>
+      <Hero
+        compact
+        image={adminBanner}
+        title={hotelName || 'Hotel admin'}
+      />
       <main className="mx-auto max-w-7xl px-4 py-6">
         <Outlet context={{ admin }} />
       </main>

@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { getSessionUser, getToken, setSessionUser } from "../../api";
 import { request } from "../../lib/apiClient";
 import PublicNav from "../public/PublicNav";
+import Hero from "../ui/Hero";
 import RoomBookingTab from "./RoomBookingTab";
 import MyReservationsTab from "./MyReservationsTab";
 
@@ -46,17 +47,20 @@ export default function GuestDashboard() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <PublicNav />
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Guest Portal</h1>
-            <p className="text-xs text-slate-500">
-              Search available rooms, view instant PKR quotes, and manage your reservations.
-            </p>
-          </div>
+      <Hero
+        image={activeTab === "book" ? "booking" : "reservations"}
+        overlap={activeTab === "book"}
+        title={activeTab === "book" ? "Find your room" : "My reservations"}
+        subtitle={
+          activeTab === "book"
+            ? "Pick your dates, see the price in PKR, and book."
+            : "Everything you've booked, with cancellations and reviews."
+        }
+      />
 
-        </div>
-
+      <main
+        className={`relative z-10 mx-auto max-w-6xl px-4 pb-8 ${activeTab === "book" ? "-mt-16" : "pt-8"}`}
+      >
         {activeTab === "book" ? (
           <RoomBookingTab onBookingCreated={() => setSearchParams({ tab: "reservations" })} />
         ) : (
