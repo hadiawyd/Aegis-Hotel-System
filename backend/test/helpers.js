@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 process.env.JWT_SECRET ??= 'test-only-jwt-secret';
 process.env.CNIC_ENCRYPTION_KEY ??= 'dev-only-cnic-key'; // must match database/seed.sql
 process.env.NODE_ENV ??= 'test';
+// High limits so ordinary tests never trip them; the rate-limit test lowers these itself.
+process.env.RATE_LIMIT_AUTH_MAX ??= '10000';
+process.env.RATE_LIMIT_API_MAX ??= '10000';
 
 const dbDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../database');
 
@@ -69,5 +72,6 @@ export async function startApp() {
 export async function loginAs(app, email, password = SEED_PASSWORD) {
   const { status, body } = await app.request('/auth/login', { method: 'POST', body: { email, password } });
   if (status !== 200) throw new Error(`login as ${email} failed: ${status} ${JSON.stringify(body)}`);
-  return body;
+  const { token, ...user } = body.data;
+  return { token, user };
 }

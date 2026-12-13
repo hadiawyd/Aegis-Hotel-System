@@ -1,24 +1,43 @@
+// Auth, per the Aegis API Reference v3.0.0.
+//
+//   POST /auth/register  Create a Guest account.
+//   POST /auth/login     Returns a JWT plus the public user fields.
+//   POST /auth/logout    Revokes the caller's token (token_denylist).
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/db.js';
+import { requireAuth, hashToken } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { sendError, validationError } from '../utils/http.js';
+import { sendData, sendError, validationError } from '../utils/http.js';
+import { isStrongPassword, PASSWORD_ISSUE } from '../utils/passwords.js';
 
 const router = Router();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CNIC_RE = /^\d{13}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MIN_AGE = 18;
 
 const asString = (value) => (typeof value === 'string' ? value.trim() : '');
 
-function isRealPastDate(value) {
-  if (!DATE_RE.test(value)) return false;
+// Parses YYYY-MM-DD as a real calendar date, or returns null.
+function parseDate(value) {
+  if (!DATE_RE.test(value)) return null;
   const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime())) return false;
-  if (parsed.toISOString().slice(0, 10) !== value) return false;
-  return parsed < new Date();
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(0, 10) === value ? parsed : null;
+}
+
+// Whole years between the birth date and today (both in UTC).
+function ageInYears(birth, now = new Date()) {
+  let age = now.getUTCFullYear() - birth.getUTCFullYear();
+  const hadBirthday =
+    now.getUTCMonth() > birth.getUTCMonth() ||
+    (now.getUTCMonth() === birth.getUTCMonth() && now.getUTCDate() >= birth.getUTCDate());
+  if (!hadBirthday) age -= 1;
+  return age;
 }
 
 function validateRegistration(body) {
@@ -28,8 +47,9 @@ function validateRegistration(body) {
   const email = asString(body.email).toLowerCase();
   const password = typeof body.password === 'string' ? body.password : '';
   const phone = asString(body.phone);
-  const dateOfBirth = asString(body.date_of_birth);
-  const cnic = asString(body.cnic);
+  // date_of_birth / cnic are the old names, still accepted until the frontend Register change is merged.
+  const dateOfBirth = asString(body.dateOfBirth ?? body.date_of_birth);
+  const cnic = asString(body.cnicNo ?? body.cnic);
 
   if (name.length < 2 || name.length > 100) {
     details.push({ field: 'name', issue: 'Must be 2-100 characters.' });
@@ -37,23 +57,28 @@ function validateRegistration(body) {
   if (!EMAIL_RE.test(email) || email.length > 254) {
     details.push({ field: 'email', issue: 'Must be a valid address.' });
   }
-  if (password.length < 8) {
-    details.push({ field: 'password', issue: 'Must be at least 8 characters.' });
+  if (!isStrongPassword(password)) {
+    details.push({ field: 'password', issue: PASSWORD_ISSUE });
   }
   if (phone.length < 7 || phone.length > 20) {
     details.push({ field: 'phone', issue: 'Must be 7-20 characters.' });
   }
-  if (!isRealPastDate(dateOfBirth)) {
-    details.push({ field: 'date_of_birth', issue: 'Must be a real past date (YYYY-MM-DD).' });
+
+  const birth = parseDate(dateOfBirth);
+  if (!birth) {
+    details.push({ field: 'dateOfBirth', issue: 'Must be a real date (YYYY-MM-DD).' });
+  } else if (ageInYears(birth) < MIN_AGE) {
+    details.push({ field: 'dateOfBirth', issue: `You must be at least ${MIN_AGE} years old.` });
   }
+
   if (!CNIC_RE.test(cnic)) {
-    details.push({ field: 'cnic', issue: 'Must be exactly 13 digits.' });
+    details.push({ field: 'cnicNo', issue: 'Must be exactly 13 digits.' });
   }
 
   return { details, values: { name, email, password, phone, dateOfBirth, cnic } };
 }
 
-// POST /auth/register — creates a Guest account.
+// POST /auth/register
 router.post(
   '/register',
   asyncHandler(async (req, res) => {
@@ -76,8 +101,7 @@ router.post(
       const { rows } = await query(
         `INSERT INTO users (name, email, password_hash, phone, role, date_of_birth, cnic_encrypted)
          VALUES ($1, lower($2), $3, $4, 'Guest', $5, pgp_sym_encrypt($6, $7))
-         RETURNING user_id, name, email, phone, role,
-                   to_char(date_of_birth, 'YYYY-MM-DD') AS date_of_birth`,
+         RETURNING user_id, role`,
         [
           values.name,
           values.email,
@@ -89,12 +113,12 @@ router.post(
         ]
       );
 
-      return res.status(201).json({ user: rows[0] });
+      return sendData(res, { userId: rows[0].user_id, role: rows[0].role }, 201);
     } catch (err) {
       // Case-insensitive unique index on email (uq_users_email).
       if (err.code === '23505') {
-        return sendError(res, 409, 'EMAIL_EXISTS', 'Email already registered.', [
-          { field: 'email', issue: 'Email already registered.' },
+        return sendError(res, 409, 'EMAIL_ALREADY_EXISTS', 'Email is already registered.', [
+          { field: 'email', issue: 'Email is already registered.' },
         ]);
       }
       throw err;
@@ -102,7 +126,7 @@ router.post(
   })
 );
 
-// POST /auth/login — returns a JWT and the public user fields.
+// POST /auth/login
 router.post(
   '/login',
   asyncHandler(async (req, res) => {
@@ -118,7 +142,7 @@ router.post(
     }
 
     const { rows } = await query(
-      `SELECT user_id, name, email, password_hash, role, hotel_id
+      `SELECT user_id, name, email, password_hash, role, hotel_id, must_change_password
        FROM users
        WHERE lower(email) = $1`,
       [email]
@@ -141,19 +165,37 @@ router.post(
     const token = jwt.sign(
       { sub: String(user.user_id), role: user.role, hotel_id: user.hotel_id },
       secret,
-      { expiresIn }
+      // jti makes every token unique, even for two logins in the same second,
+      // so logging one out can't revoke the other.
+      { expiresIn, jwtid: crypto.randomUUID() }
     );
 
-    return res.json({
+    return sendData(res, {
       token,
-      user: {
-        user_id: user.user_id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        hotel_id: user.hotel_id,
-      },
+      expiresIn,
+      role: user.role,
+      userId: user.user_id,
+      hotelId: user.hotel_id,
+      mustChangePassword: user.must_change_password,
     });
+  })
+);
+
+// POST /auth/logout: denylists sha256(token) until the token would have expired anyway.
+router.post(
+  '/logout',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await query(
+      `INSERT INTO token_denylist (token_hash, expires_at)
+       VALUES ($1, to_timestamp($2))
+       ON CONFLICT (token_hash) DO NOTHING`,
+      [hashToken(req.token), req.user.exp]
+    );
+    // Housekeeping: expired tokens can't be used anyway, so drop their rows.
+    await query('DELETE FROM token_denylist WHERE expires_at < now()');
+
+    return sendData(res, { message: 'Logged out.' });
   })
 );
 

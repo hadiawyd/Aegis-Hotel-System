@@ -66,11 +66,11 @@ function toApiError(status, body, retryAfter) {
 }
 
 /**
- * request('/rooms', { method: 'POST', body: {...}, query: {...} })
+ * request('/rooms', { method: 'POST', body: {...}, query: {...}, keepSession })
  * Resolves to { data, meta, warnings } (envelope unwrapped; plain bodies are
  * returned as data so the existing /auth and /users routes keep working).
  */
-export async function request(path, { method = 'GET', body, query, headers = {} } = {}) {
+export async function request(path, { method = 'GET', body, query, headers = {}, keepSession = false } = {}) {
   const qs = query
     ? '?' +
       new URLSearchParams(
@@ -103,7 +103,9 @@ export async function request(path, { method = 'GET', body, query, headers = {} 
 
   if (!res.ok) {
     const retryAfter = Number(res.headers?.get?.('Retry-After')) || null;
-    if (res.status === 401 && token) clearToken();
+    // 401 normally means the session is over. keepSession is for calls where it only means
+    // "wrong value", like a mistyped current password.
+    if (res.status === 401 && token && !keepSession) clearToken();
     throw toApiError(res.status, json, retryAfter);
   }
 

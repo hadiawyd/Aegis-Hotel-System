@@ -3,14 +3,14 @@ import jwt from 'jsonwebtoken';
 import { query } from '../config/db.js';
 import { sendError } from '../utils/http.js';
 
-const hashToken = (token) =>
+export const hashToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 
 /**
  * Reads the JWT from `x-access-token` (the header documented in API Reference 1) or from
  * `Authorization: Bearer <jwt>`. Returns null when neither is present.
  */
-const readToken = (req) => {
+export const readToken = (req) => {
   const apiKey = req.get('x-access-token');
   if (typeof apiKey === 'string' && apiKey.trim()) return apiKey.trim();
 

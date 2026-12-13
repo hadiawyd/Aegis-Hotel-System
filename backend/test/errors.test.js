@@ -68,7 +68,7 @@ test('login with no fields -> 422 VALIDATION_ERROR with field details', async ()
   assert.deepEqual(res.body.error.details.map((d) => d.field), ['email', 'password']);
 });
 
-test('register: bad input -> 422, duplicate email -> 409 EMAIL_EXISTS', async () => {
+test('register: bad input -> 422, duplicate email -> 409 EMAIL_ALREADY_EXISTS', async () => {
   const bad = await app.request('/auth/register', { method: 'POST', body: { name: 'x' } });
   assertEnvelope(bad, 422, 'VALIDATION_ERROR');
   assert.ok(bad.body.error.details.every((d) => d.field && d.issue));
@@ -80,7 +80,7 @@ test('register: bad input -> 422, duplicate email -> 409 EMAIL_EXISTS', async ()
       phone: '03001234567', date_of_birth: '1999-01-01', cnic: '4210112345678',
     },
   });
-  assertEnvelope(dup, 409, 'EMAIL_EXISTS');
+  assertEnvelope(dup, 409, 'EMAIL_ALREADY_EXISTS');
 });
 
 test('/users/me for a user that no longer exists -> 404 USER_NOT_FOUND envelope', async () => {

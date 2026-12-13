@@ -6,6 +6,10 @@ export function sendError(res, code, errorCode, message, details = []) {
   return res.status(code).json({ error: { code, errorCode, message, details } });
 }
 
+/** Success envelope: { data, warnings } */
+export const sendData = (res, data, status = 200) =>
+  res.status(status).json({ data, warnings: [] });
+
 /** 422 with field-level details: [{ field, issue }] */
 export const validationError = (res, details) =>
   sendError(res, 422, 'VALIDATION_ERROR', 'Validation failed.', details);
