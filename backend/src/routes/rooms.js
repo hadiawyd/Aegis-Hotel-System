@@ -1,9 +1,12 @@
 // Rooms, per the Aegis API Reference v3.0.0 (Deliverable 4, section 5).
 //
-//   GET    /rooms           Public. Search and filter rooms (Hotel.searchRooms(criteria)).
-//   POST   /rooms           Admin. Add a room to the Admin's hotel.
-//   PUT    /rooms/:roomId   Admin (own hotel). Update a room.
-//   DELETE /rooms/:roomId   Admin (own hotel). Deactivate a room (soft delete, BR-11).
+//   GET    /rooms                       Public. Search and filter rooms (Hotel.searchRooms(criteria)).
+//   GET    /rooms/available             Public. Available rooms for a required time range.
+//   GET    /rooms/:roomId               Public. Room details with its hotel's active amenities.
+//   GET    /rooms/:roomId/availability  Public. Active booked slots for one room.
+//   POST   /rooms                       Admin. Add a room to the Admin's hotel.
+//   PUT    /rooms/:roomId               Admin (own hotel). Update a room.
+//   DELETE /rooms/:roomId               Admin (own hotel). Deactivate a room (soft delete, BR-11).
 import { Router } from 'express';
 import { pool, query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -13,6 +16,7 @@ import {
   parsePagination,
   parsePositiveInt,
   parseTimestampWithOffset,
+  sendData,
   sendError,
   sendPage,
   validationError,
@@ -22,6 +26,17 @@ const router = Router();
 
 const ROOM_TYPES = ['Single', 'Double', 'Suite'];
 const SORT_COLUMNS = { price: 'r.price_per_hour', capacity: 'r.capacity' };
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseCalendarDate(value) {
+  if (typeof value !== 'string' || !DATE_RE.test(value.trim())) return null;
+  const trimmed = value.trim();
+  const parsed = new Date(`${trimmed}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trimmed) {
+    return null;
+  }
+  return trimmed;
+}
 
 // Room availability is never set manually: a room is free for a range when no active
 // booking overlaps it (BR-10). Matches the bookings_no_overlap exclusion constraint.
@@ -43,13 +58,20 @@ const toRoom = (row) => ({
   description: row.description,
 });
 
-// GET /rooms — API Reference 5.1.
+const toAmenity = (row) => ({
+  amenityId: row.amenity_id,
+  hotelId: row.hotel_id,
+  name: row.name,
+  description: row.description,
+  iconUrl: row.icon_url,
+});
+
+// Shared handler for GET /rooms (5.1, optional time range) and GET /rooms/available
+// (5.2, required time range).
 // Query: hotelId, location, roomType, minCapacity, minPrice, maxPrice,
-//        startTime + endTime (both or neither), sortBy (price|capacity), order (asc|desc),
-//        page, limit.
-router.get(
-  '/',
-  asyncHandler(async (req, res) => {
+//        startTime + endTime, sortBy (price|capacity), order (asc|desc), page, limit.
+function searchRooms({ requireTimeRange }) {
+  return asyncHandler(async (req, res) => {
     const q = req.query;
     const details = [];
     const has = (key) => q[key] !== undefined;
@@ -81,7 +103,7 @@ router.get(
       details.push({ field: 'maxPrice', issue: 'Must be greater than or equal to minPrice.' });
     }
 
-    // check_in + check_out (Scrum 42) or startTime + endTime (API Ref 5.1): both or neither.
+    // check_in + check_out (Scrum 42) or startTime + endTime (API Ref 5.1 / 5.2).
     const rawCheckIn = has('check_in') ? q.check_in : q.startTime;
     const rawCheckOut = has('check_out') ? q.check_out : q.endTime;
     const hasCheckIn = rawCheckIn !== undefined;
@@ -92,7 +114,36 @@ router.get(
     let checkInDate = null;
     let checkOutDate = null;
 
-    if (hasCheckIn !== hasCheckOut) {
+    if (requireTimeRange) {
+      if (!hasCheckIn) {
+        details.push({ field: inField, issue: `${inField} is required.` });
+      } else {
+        checkInDate = parseTimestampWithOffset(rawCheckIn);
+        if (!checkInDate) {
+          details.push({
+            field: inField,
+            issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+          });
+        }
+      }
+      if (!hasCheckOut) {
+        details.push({ field: outField, issue: `${outField} is required.` });
+      } else {
+        checkOutDate = parseTimestampWithOffset(rawCheckOut);
+        if (!checkOutDate) {
+          details.push({
+            field: outField,
+            issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+          });
+        }
+      }
+      if (checkInDate && checkOutDate && checkOutDate <= checkInDate) {
+        details.push({
+          field: outField,
+          issue: `${outField} must be strictly greater than ${inField}.`,
+        });
+      }
+    } else if (hasCheckIn !== hasCheckOut) {
       details.push({
         field: hasCheckIn ? outField : inField,
         issue: `Give both ${inField} and ${outField}, or neither.`,
@@ -173,6 +224,152 @@ router.get(
       page,
       limit,
       totalItems: countResult.rows[0].total,
+    });
+  });
+}
+
+// GET /rooms — API Reference 5.1.
+router.get('/', searchRooms({ requireTimeRange: false }));
+
+// GET /rooms/available — API Reference 5.2.
+// Registered before /:roomId so Express does not treat "available" as a :roomId parameter.
+router.get('/available', searchRooms({ requireTimeRange: true }));
+
+// GET /rooms/:roomId/availability — API Reference 5.4.
+// Public. Returns active bookedSlots (Confirmed, CheckedIn, Completed) matching bookings_no_overlap.
+// Optional query filters: startTime + endTime (ISO-8601 with UTC offset) and/or date (YYYY-MM-DD, PKT).
+router.get(
+  '/:roomId/availability',
+  asyncHandler(async (req, res) => {
+    const roomId = parsePositiveInt(req.params.roomId);
+    if (!roomId) {
+      return validationError(res, [{ field: 'roomId', issue: 'Must be a positive integer.' }]);
+    }
+
+    const q = req.query;
+    const details = [];
+    const hasStart = q.startTime !== undefined;
+    const hasEnd = q.endTime !== undefined;
+    const hasDate = q.date !== undefined;
+
+    let rangeStart = null;
+    let rangeEnd = null;
+
+    if (hasDate) {
+      const validDate = parseCalendarDate(q.date);
+      if (!validDate) {
+        details.push({ field: 'date', issue: 'Must be a valid date in YYYY-MM-DD format.' });
+      } else if (!hasStart && !hasEnd) {
+        rangeStart = new Date(`${validDate}T00:00:00+05:00`);
+        rangeEnd = new Date(rangeStart.getTime() + 24 * 60 * 60 * 1000);
+      }
+    }
+
+    if (hasStart !== hasEnd) {
+      details.push({
+        field: hasStart ? 'endTime' : 'startTime',
+        issue: 'Give both startTime and endTime, or neither.',
+      });
+    } else if (hasStart) {
+      const startDate = parseTimestampWithOffset(q.startTime);
+      const endDate = parseTimestampWithOffset(q.endTime);
+      if (!startDate) {
+        details.push({
+          field: 'startTime',
+          issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+        });
+      }
+      if (!endDate) {
+        details.push({
+          field: 'endTime',
+          issue: 'Must be an ISO-8601 date-time with a UTC offset.',
+        });
+      }
+      if (startDate && endDate && endDate <= startDate) {
+        details.push({
+          field: 'endTime',
+          issue: 'endTime must be strictly greater than startTime.',
+        });
+      } else if (startDate && endDate) {
+        rangeStart = startDate;
+        rangeEnd = endDate;
+      }
+    }
+
+    if (details.length > 0) return validationError(res, details);
+
+    const roomResult = await query(
+      `SELECT r.room_id
+       FROM rooms r
+       INNER JOIN hotels h ON h.hotel_id = r.hotel_id
+       WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,
+      [roomId]
+    );
+    if (roomResult.rowCount === 0) {
+      return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+    }
+
+    const params = [roomId];
+    let rangeClause = '';
+    if (rangeStart && rangeEnd) {
+      params.push(rangeStart.toISOString(), rangeEnd.toISOString());
+      rangeClause = `AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange($2::timestamptz, $3::timestamptz, '[)')`;
+    }
+
+    const { rows: slotRows } = await query(
+      `SELECT b.start_time, b.end_time
+       FROM bookings b
+       WHERE b.room_id = $1
+         AND b.status IN ('Confirmed', 'CheckedIn', 'Completed')
+         ${rangeClause}
+       ORDER BY b.start_time ASC, b.booking_id ASC`,
+      params
+    );
+
+    return sendData(res, {
+      roomId,
+      bookedSlots: slotRows.map((row) => ({
+        startTime: row.start_time,
+        endTime: row.end_time,
+      })),
+    });
+  })
+);
+
+// GET /rooms/:roomId — API Reference 5.3.
+// Public. Returns an active room in an active hotel, with that hotel's active amenities.
+router.get(
+  '/:roomId',
+  asyncHandler(async (req, res) => {
+    const roomId = parsePositiveInt(req.params.roomId);
+    if (!roomId) {
+      return validationError(res, [{ field: 'roomId', issue: 'Must be a positive integer.' }]);
+    }
+
+    const { rows } = await query(
+      `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
+              r.price_per_hour::float8 AS price_per_hour, r.description
+       FROM rooms r
+       INNER JOIN hotels h ON h.hotel_id = r.hotel_id
+       WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,
+      [roomId]
+    );
+    if (rows.length === 0) {
+      return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+    }
+
+    const room = rows[0];
+    const { rows: amenityRows } = await query(
+      `SELECT amenity_id, hotel_id, name, description, icon_url
+       FROM amenities
+       WHERE hotel_id = $1 AND is_active = TRUE
+       ORDER BY amenity_id ASC`,
+      [room.hotel_id]
+    );
+
+    return sendData(res, {
+      ...toRoom(room),
+      amenities: amenityRows.map(toAmenity),
     });
   })
 );
