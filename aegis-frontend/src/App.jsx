@@ -6,6 +6,9 @@ import GuestDashboard from "./components/guest/GuestDashboard";
 import AdminLayout from "./admin/AdminLayout";
 import AdminBookings from "./admin/AdminBookings";
 import AdminRooms from "./admin/AdminRooms";
+import AdminAmenities from "./admin/AdminAmenities";
+import AdminReviews from "./admin/AdminReviews";
+import AdminHotelSettings from "./admin/AdminHotelSettings";
 import { ToastProvider } from "./components/ui/Toast";
 import { getSessionUser, getToken } from "./api";
 import HotelsPage from "./components/public/HotelsPage";
@@ -34,6 +37,9 @@ export default function App() {
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<AdminBookings />} />
             <Route path="rooms" element={<AdminRooms />} />
+            <Route path="amenities" element={<AdminAmenities />} />
+            <Route path="reviews" element={<AdminReviews />} />
+            <Route path="hotel" element={<AdminHotelSettings />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
