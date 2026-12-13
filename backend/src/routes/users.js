@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { sendError } from '../utils/http.js';
 
 const router = Router();
 
@@ -32,7 +33,7 @@ router.get(
 
     const user = rows[0];
     if (!user) {
-      return res.status(404).json({ error: 'User not found' });
+      return sendError(res, 404, 'USER_NOT_FOUND', 'User not found.');
     }
 
     return res.json({
