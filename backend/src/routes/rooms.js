@@ -1,6 +1,7 @@
 // Rooms, per the Aegis API Reference v3.0.0 (Deliverable 4, section 5).
 //
 //   GET    /rooms           Public. Search and filter rooms (Hotel.searchRooms(criteria)).
+//   GET    /rooms/:roomId   Public. Room details with its hotel's active amenities.
 //   POST   /rooms           Admin. Add a room to the Admin's hotel.
 //   PUT    /rooms/:roomId   Admin (own hotel). Update a room.
 //   DELETE /rooms/:roomId   Admin (own hotel). Deactivate a room (soft delete, BR-11).
@@ -13,6 +14,7 @@ import {
   parsePagination,
   parsePositiveInt,
   parseTimestampWithOffset,
+  sendData,
   sendError,
   sendPage,
   validationError,
@@ -41,6 +43,14 @@ const toRoom = (row) => ({
   capacity: row.capacity,
   pricePerHour: row.price_per_hour,
   description: row.description,
+});
+
+const toAmenity = (row) => ({
+  amenityId: row.amenity_id,
+  hotelId: row.hotel_id,
+  name: row.name,
+  description: row.description,
+  iconUrl: row.icon_url,
 });
 
 // GET /rooms — API Reference 5.1.
@@ -173,6 +183,47 @@ router.get(
       page,
       limit,
       totalItems: countResult.rows[0].total,
+    });
+  })
+);
+
+// Note: register static GET routes (such as GET /rooms/available) above /:roomId
+// so Express does not treat "available" as a :roomId parameter.
+
+// GET /rooms/:roomId — API Reference 5.3.
+// Public. Returns an active room in an active hotel, with that hotel's active amenities.
+router.get(
+  '/:roomId',
+  asyncHandler(async (req, res) => {
+    const roomId = parsePositiveInt(req.params.roomId);
+    if (!roomId) {
+      return validationError(res, [{ field: 'roomId', issue: 'Must be a positive integer.' }]);
+    }
+
+    const { rows } = await query(
+      `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
+              r.price_per_hour::float8 AS price_per_hour, r.description
+       FROM rooms r
+       INNER JOIN hotels h ON h.hotel_id = r.hotel_id
+       WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,
+      [roomId]
+    );
+    if (rows.length === 0) {
+      return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+    }
+
+    const room = rows[0];
+    const { rows: amenityRows } = await query(
+      `SELECT amenity_id, hotel_id, name, description, icon_url
+       FROM amenities
+       WHERE hotel_id = $1 AND is_active = TRUE
+       ORDER BY amenity_id ASC`,
+      [room.hotel_id]
+    );
+
+    return sendData(res, {
+      ...toRoom(room),
+      amenities: amenityRows.map(toAmenity),
     });
   })
 );
