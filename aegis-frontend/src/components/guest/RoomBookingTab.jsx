@@ -1,109 +1,260 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { Link } from "react-router-dom";
 import BookingModal from "./BookingModal";
-import { MOCK_ROOMS } from "./mockBookingData";
-import { API_URL } from "../../api";
+import { request, normalizeRoom, formatPKR } from "../../lib/apiClient";
 
-const USE_MOCK = false;
+function getTomorrowKarachiDate() {
+  const karachiTomorrowMs = Date.now() + (5 + 24) * 3600 * 1000;
+  return new Date(karachiTomorrowMs).toISOString().slice(0, 10);
+}
+
+function addDaysToDateStr(dateStr, days) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function buildKarachiIsoRange(checkInDate, staySlot) {
+  const checkIn = `${checkInDate}T14:00:00+05:00`;
+  let checkOut;
+
+  if (staySlot === "day-use") {
+    checkOut = `${checkInDate}T20:00:00+05:00`;
+  } else if (staySlot === "2-nights") {
+    checkOut = `${addDaysToDateStr(checkInDate, 2)}T12:00:00+05:00`;
+  } else {
+    checkOut = `${addDaysToDateStr(checkInDate, 1)}T12:00:00+05:00`;
+  }
+
+  return { checkIn, checkOut };
+}
 
 export default function RoomBookingTab({ onBookingCreated }) {
-  const [checkInDate, setCheckInDate] = useState("2026-12-05");
+  const [checkInDate, setCheckInDate] = useState(() => getTomorrowKarachiDate());
   const [staySlot, setStaySlot] = useState("1-night");
+
+  // Server-side filters & sorting (Task 3)
+  const [roomType, setRoomType] = useState("All");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [minCapacity, setMinCapacity] = useState("");
+  const [sortBy, setSortBy] = useState("");
+  const [order, setOrder] = useState("asc");
+  const [page, setPage] = useState(1);
+
   const [rooms, setRooms] = useState([]);
+  const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [banner, setBanner] = useState("");
 
-  const getIsoRange = () => {
-    const start = new Date(`${checkInDate}T14:00:00.000Z`);
-    const end = new Date(start);
+  const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, staySlot);
 
-    if (staySlot === "day-use") {
-      end.setUTCHours(20, 0, 0, 0);
-    } else if (staySlot === "2-nights") {
-      end.setUTCDate(end.getUTCDate() + 2);
-      end.setUTCHours(12, 0, 0, 0);
-    } else {
-      end.setUTCDate(end.getUTCDate() + 1);
-      end.setUTCHours(12, 0, 0, 0);
-    }
-
-    return {
-      checkIn: start.toISOString().replace(".000Z", "Z"),
-      checkOut: end.toISOString().replace(".000Z", "Z"),
-    };
-  };
-
-  const fetchAvailableRooms = async () => {
+  const fetchAvailableRooms = useCallback(async () => {
     setLoading(true);
-    const { checkIn, checkOut } = getIsoRange();
-
-    if (USE_MOCK) {
-      setTimeout(() => {
-        setRooms(MOCK_ROOMS);
-        setLoading(false);
-      }, 200);
-      return;
-    }
+    setError("");
 
     try {
-      const res = await fetch(
-        `${API_URL}/rooms?startTime=${encodeURIComponent(checkIn)}&endTime=${encodeURIComponent(checkOut)}&limit=100`
-      );
-      const data = await res.json();
-      setRooms(data.data || []);
+      const { data, meta: responseMeta } = await request("/rooms", {
+        query: {
+          startTime: checkIn,
+          endTime: checkOut,
+          roomType: roomType !== "All" ? roomType : undefined,
+          minPrice: minPrice || undefined,
+          maxPrice: maxPrice || undefined,
+          minCapacity: minCapacity || undefined,
+          sortBy: sortBy || undefined,
+          order: sortBy ? order : undefined,
+          page,
+          limit: 9,
+        },
+      });
+
+      const list = Array.isArray(data) ? data : data?.rooms ?? [];
+      setRooms(list.map(normalizeRoom));
+      setMeta(responseMeta);
     } catch (err) {
-      console.error("Failed to fetch rooms:", err);
+      setRooms([]);
+      setMeta(null);
+      setError(err.message || "Failed to load available rooms.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [checkIn, checkOut, roomType, minPrice, maxPrice, minCapacity, sortBy, order, page]);
 
   useEffect(() => {
     fetchAvailableRooms();
-  }, [checkInDate, staySlot]);
+  }, [fetchAvailableRooms]);
 
-  const { checkIn, checkOut } = getIsoRange();
+  const handleFilterReset = () => {
+    setRoomType("All");
+    setMinPrice("");
+    setMaxPrice("");
+    setMinCapacity("");
+    setSortBy("");
+    setOrder("asc");
+    setPage(1);
+  };
+
   const durationHours = Math.max(
     1,
     Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 3600000)
   );
 
+  const currentPage = Number(meta?.page ?? page);
+  const totalPages = Number(meta?.totalPages ?? meta?.total_pages ?? 1);
+  const totalItems = meta?.totalItems ?? meta?.total;
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div>
-          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Check-In Date (From 2:00 PM)
-          </label>
-          <input
-            type="date"
-            value={checkInDate}
-            onChange={(e) => setCheckInDate(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
-          />
-        </div>
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-end gap-4">
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Check-In Date (2:00 PM PKT)
+            </label>
+            <input
+              type="date"
+              value={checkInDate}
+              onChange={(e) => {
+                setCheckInDate(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+            />
+          </div>
 
-        <div>
-          <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Stay Duration / Time Slot
-          </label>
-          <select
-            value={staySlot}
-            onChange={(e) => setStaySlot(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+          <div>
+            <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Stay Duration / Time Slot (PKT)
+            </label>
+            <select
+              value={staySlot}
+              onChange={(e) => {
+                setStaySlot(e.target.value);
+                setPage(1);
+              }}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none"
+            >
+              <option value="1-night">1 Night (2:00 PM – 12:00 PM PKT)</option>
+              <option value="2-nights">2 Nights (2:00 PM – 12:00 PM PKT)</option>
+              <option value="day-use">Day Use Slot (2:00 PM – 8:00 PM PKT)</option>
+            </select>
+          </div>
+
+          <button
+            onClick={fetchAvailableRooms}
+            className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900"
           >
-            <option value="1-night">1 Night (Check-In 2:00 PM – Check-Out 12:00 PM)</option>
-            <option value="2-nights">2 Nights (Check-In 2:00 PM – Check-Out 12:00 PM)</option>
-            <option value="day-use">Day Use Slot (2:00 PM – 8:00 PM)</option>
-          </select>
+            Search Rooms
+          </button>
         </div>
 
-        <button
-          onClick={fetchAvailableRooms}
-          className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white hover:bg-slate-900"
-        >
-          Find a Room
-        </button>
+        <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 md:grid-cols-6">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Room Type</label>
+            <select
+              value={roomType}
+              onChange={(e) => {
+                setRoomType(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            >
+              <option value="All">All</option>
+              <option value="Single">Single</option>
+              <option value="Double">Double</option>
+              <option value="Suite">Suite</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Min PKR / hr</label>
+            <input
+              type="number"
+              min="0"
+              placeholder="e.g. 1000"
+              value={minPrice}
+              onChange={(e) => {
+                setMinPrice(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Max PKR / hr</label>
+            <input
+              type="number"
+              min="0"
+              placeholder="e.g. 5000"
+              value={maxPrice}
+              onChange={(e) => {
+                setMaxPrice(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Min Capacity</label>
+            <input
+              type="number"
+              min="1"
+              placeholder="e.g. 2"
+              value={minCapacity}
+              onChange={(e) => {
+                setMinCapacity(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Sort By</label>
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            >
+              <option value="">Default</option>
+              <option value="price">Price</option>
+              <option value="capacity">Capacity</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-500">Order</label>
+            <div className="flex gap-2">
+              <select
+                value={order}
+                disabled={!sortBy}
+                onChange={(e) => {
+                  setOrder(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <option value="asc">Asc</option>
+                <option value="desc">Desc</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleFilterReset}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {banner && (
@@ -112,73 +263,102 @@ export default function RoomBookingTab({ onBookingCreated }) {
         </div>
       )}
 
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <strong>Error loading rooms:</strong> {error}
+        </div>
+      )}
+
       {loading ? (
         <p className="text-sm text-slate-500">Loading available rooms...</p>
-      ) : rooms.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
-          No rooms available for the selected dates.
+      ) : !error && rooms.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
+          No rooms available for the selected dates and filters.
         </div>
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {rooms.map((room) => {
-            const roomId = room.roomId ?? room.room_id;
-            const roomNumber = room.roomNumber ?? room.room_number;
-            const roomType = room.roomType ?? room.room_type;
-            const hourlyRate = Number(room.pricePerHour ?? room.base_price ?? 0);
-            const estimatedSubtotal = hourlyRate * durationHours;
+        <>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {rooms.map((room) => {
+              const estimatedRoomCharge = room.pricePerHour * durationHours;
 
-            return (
-            <div
-              key={roomId}
-              className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
-            >
-              <div>
-                <div className="flex items-center justify-between">
-                  <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                    Room {roomNumber}
-                  </span>
-                  <span className="text-xs font-medium uppercase text-emerald-600">
-                    Available
-                  </span>
-                </div>
-                <h3 className="mt-3 text-lg font-bold text-slate-800">{roomType}</h3>
-                <p className="mt-0.5 text-xs font-medium text-blue-600">
-                  {room.description || "Best Available Rate"}
-                </p>
-                <p className="mt-1 text-sm text-slate-500">
-                  Capacity: Up to {room.capacity} guests
-                </p>
-              </div>
-
-              <div className="mt-5 flex items-center justify-between border-t pt-4">
-                <div>
-                  <span className="text-lg font-bold text-slate-900">
-                    PKR {estimatedSubtotal.toLocaleString()}
-                  </span>
-                  <span className="block text-[11px] text-slate-500">
-                    Est. room subtotal ({durationHours} hrs @ PKR {hourlyRate.toLocaleString()}/hr)
-                  </span>
-                </div>
-                <button
-                  onClick={() =>
-                    setSelectedRoom({
-                      ...room,
-                      roomId,
-                      roomNumber,
-                      roomType,
-                      calculated_price: estimatedSubtotal,
-                    })
-                  }
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              return (
+                <div
+                  key={room.roomId}
+                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
                 >
-                  Book Now
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
+                        Room {room.roomNumber}
+                      </span>
+                      <Link
+                        to={`/rooms/${room.roomId}`}
+                        className="text-xs font-medium text-blue-600 hover:underline"
+                      >
+                        Room Details →
+                      </Link>
+                    </div>
+                    <h3 className="mt-3 text-lg font-bold text-slate-800">{room.roomType}</h3>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                      {room.description || "Standard room amenities included."}
+                    </p>
+                    <p className="mt-2 text-sm text-slate-500">
+                      Capacity: Up to {room.capacity} {room.capacity === 1 ? "guest" : "guests"}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between border-t pt-4">
+                    <div>
+                      <span className="text-lg font-bold text-slate-900">
+                        {formatPKR(estimatedRoomCharge)}
+                      </span>
+                      <span className="block text-[11px] text-slate-500">
+                        Room charge ({durationHours} hrs @ {formatPKR(room.pricePerHour)}/hr + fees)
+                      </span>
+                    </div>
+                    <button
+                      onClick={() =>
+                        setSelectedRoom({
+                          ...room,
+                          calculated_price: estimatedRoomCharge,
+                        })
+                      }
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+                    >
+                      Book Now
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {meta && totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm">
+              <span className="text-slate-600">
+                Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong>
+                {totalItems !== undefined ? ` (${totalItems} rooms)` : ""}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={currentPage <= 1}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Previous
+                </button>
+                <button
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={currentPage >= totalPages}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Next
                 </button>
               </div>
             </div>
-          );
-        })}
-      </div>
-    )}
+          )}
+        </>
+      )}
 
       <BookingModal
         room={selectedRoom}
@@ -186,7 +366,9 @@ export default function RoomBookingTab({ onBookingCreated }) {
         checkOut={checkOut}
         onClose={() => setSelectedRoom(null)}
         onSuccess={(newBooking) => {
-          setBanner(`Reservation confirmed for ${selectedRoom.roomType} (Room ${selectedRoom.roomNumber})!`);
+          setBanner(
+            `Reservation confirmed for ${selectedRoom.roomType} (Room ${selectedRoom.roomNumber})!`
+          );
           if (onBookingCreated) onBookingCreated(newBooking);
         }}
       />

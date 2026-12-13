@@ -1,88 +1,73 @@
-import React, { useState, useEffect } from "react";
-import { MOCK_MY_BOOKINGS } from "./mockBookingData";
-import { API_URL, getToken } from "../../api";
-
-const USE_MOCK = false; // Flip to false once Rida's backend routes are live
+import { useState, useEffect, useCallback } from "react";
+import { request, normalizeBooking, formatPKR } from "../../lib/apiClient";
+import { useToast } from "../ui/Toast";
+import ReviewModal from "./ReviewModal";
 
 export default function MyReservationsTab() {
+  const toast = useToast();
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [cancellingId, setCancellingId] = useState(null);
+  const [reviewBooking, setReviewBooking] = useState(null);
+  const [reviewedIds, setReviewedIds] = useState(() => new Set());
 
-  const authHeaders = () => {
-    const token = getToken();
-    return token ? { "x-access-token": token } : {};
-  };
-
-  const fetchMyBookings = async () => {
+  const fetchMyBookings = useCallback(async () => {
     setLoading(true);
-    if (USE_MOCK) {
-      setBookings(MOCK_MY_BOOKINGS);
-      setLoading(false);
-      return;
-    }
-
+    setError("");
     try {
-      const res = await fetch(`${API_URL}/api/bookings`, {
-        headers: authHeaders(),
-      });
-      const data = await res.json();
-      setBookings(data.data || []);
+      const { data } = await request("/bookings");
+      const list = Array.isArray(data) ? data : data?.bookings ?? [];
+      setBookings(list.map(normalizeBooking));
     } catch (err) {
-      console.error("Failed to load reservations:", err);
+      setError(err.message || "Failed to load reservations.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchMyBookings();
-  }, []);
+  }, [fetchMyBookings]);
 
   const handleCancel = async (bookingId) => {
     if (!window.confirm("Are you sure you want to cancel this reservation?")) return;
     setCancellingId(bookingId);
 
-    if (USE_MOCK) {
-      setBookings((prev) =>
-        prev.map((b) => (b.bookingId ?? b.booking_id) === bookingId ? { ...b, status: "cancelled" } : b)
-      );
-      setCancellingId(null);
-      return;
-    }
-
     try {
-      const res = await fetch(`${API_URL}/api/bookings/${bookingId}/cancel`, {
+      await request(`/bookings/${bookingId}/cancel`, {
         method: "POST",
-        headers: { "Content-Type": "application/json",
-                    ...authHeaders(),
-        },
-        body: JSON.stringify({ reason: "Cancelled by guest"}),
+        body: { reason: "Cancelled by guest" },
       });
 
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        alert(data?.error?.message || data?.error || "Unable to cancel booking.");
-        return;
-      }
-
       setBookings((prev) =>
-        prev.map((b) => (b.bookingId ?? b.booking_id) === bookingId ? { ...b, status: "cancelled" } : b)
+        prev.map((b) => (b.bookingId === bookingId ? { ...b, status: "Cancelled" } : b))
       );
+      toast.success("Reservation cancelled.");
     } catch (err) {
-      alert("Network error cancelling reservation.");
+      toast.error(err.message || "Unable to cancel booking.");
     } finally {
       setCancellingId(null);
     }
   };
 
-  const activeBookings = bookings.filter((b) => (b.status || "").toLowerCase() === "confirmed");
-  const pastBookings = bookings.filter((b) => (b.status || "").toLowerCase() !== "confirmed");
+  const activeBookings = bookings.filter(
+    (b) => b.status === "Confirmed" || b.status === "CheckedIn"
+  );
+  const pastBookings = bookings.filter(
+    (b) => b.status !== "Confirmed" && b.status !== "CheckedIn"
+  );
 
   if (loading) return <p className="text-sm text-slate-500">Loading your reservations...</p>;
 
   return (
     <div className="space-y-8">
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
       <section>
         <h3 className="mb-3 text-base font-bold text-slate-800">Active Reservations</h3>
         {activeBookings.length === 0 ? (
@@ -91,88 +76,116 @@ export default function MyReservationsTab() {
           </p>
         ) : (
           <div className="space-y-3">
-            {activeBookings.map((b) => {
-              const id = b.bookingId ?? b.booking_id;
-              const roomNum = b.roomNumber ?? b.room_number ?? b.roomId ?? b.room_id;
-              const roomType = b.roomType ?? b.room_type ?? "";
-              const startVal = b.startTime ?? b.check_in_time;
-              const endVal = b.endTime ?? b.check_out_time;
-              
-              return (
+            {activeBookings.map((b) => (
               <div
-                key={id}
+                key={b.bookingId}
                 className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
               >
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-800">
-                      Room {roomNum}{roomType ? ` — ${roomType}` : ""}    
+                      Room {b.roomNumber || b.roomId}
+                      {b.roomType ? ` — ${b.roomType}` : ""}
                     </span>
                     <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
                       {b.status}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-500">
-                    {new Date(startVal).toLocaleString()} →{" "}
-                    {new Date(endVal).toLocaleString()}
+                    {new Date(b.startTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} →{" "}
+                    {new Date(b.endTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })}
                   </p>
+                  {b.totalCost > 0 && (
+                    <p className="mt-1 text-xs font-semibold text-slate-700">
+                      Total: {formatPKR(b.totalCost)}
+                    </p>
+                  )}
                 </div>
 
-                <button
-                  onClick={() => handleCancel(id)}
-                  disabled={cancellingId === id}
-                  className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                >
-                  {cancellingId === id ? "Cancelling..." : "Cancel Booking"}
-                </button>
+                {b.status === "Confirmed" && (
+                  <button
+                    onClick={() => handleCancel(b.bookingId)}
+                    disabled={cancellingId === b.bookingId}
+                    className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                  >
+                    {cancellingId === b.bookingId ? "Cancelling..." : "Cancel Booking"}
+                  </button>
+                )}
               </div>
-            );
-          })}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
       </section>
 
       <section>
-        <h3 className="mb-3 text-base font-bold text-slate-800">Past & Cancelled Bookings</h3>
+        <h3 className="mb-3 text-base font-bold text-slate-800">Completed &amp; Past Bookings</h3>
         {pastBookings.length === 0 ? (
           <p className="text-sm text-slate-500">No past reservations.</p>
         ) : (
           <div className="space-y-2">
             {pastBookings.map((b) => {
-              const id = b.bookingId ?? b.booking_id;
-              const roomNum = b.roomNumber ?? b.room_number ?? b.roomId ?? b.room_id;
-              const roomType = b.roomType ?? b.room_type ?? "";
-              const startVal = b.startTime ?? b.check_in_time;
-              const normalizedStatus = (b.status || "").toLowerCase();
-              
+              const isCompleted = b.status === "Completed";
+              const isReviewed = reviewedIds.has(b.bookingId) || Boolean(b.hasReview);
+
               return (
-              <div
-                key={id}
-                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm"
-              >
-                <div>
-                  <span className="font-medium text-slate-700">
-                    Room {roomNum}{roomType ? ` (${roomType})` : ""}
-                  </span>
-                  <p className="text-xs text-slate-500">
-                    {new Date(startVal).toLocaleDateString()}
-                  </p>
-                </div>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                    normalizedStatus === "cancelled"
-                      ? "bg-red-100 text-red-700"
-                      : "bg-slate-200 text-slate-700"
-                  }`}
+                <div
+                  key={b.bookingId}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm"
                 >
-                  {b.status}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-slate-800">
+                        Room {b.roomNumber || b.roomId}
+                        {b.roomType ? ` (${b.roomType})` : ""}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          b.status === "Cancelled"
+                            ? "bg-red-100 text-red-700"
+                            : isCompleted
+                            ? "bg-blue-100 text-blue-700"
+                            : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {b.status}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {new Date(b.startTime).toLocaleDateString("en-PK", {
+                        timeZone: "Asia/Karachi",
+                      })}
+                      {b.totalCost > 0 ? ` · ${formatPKR(b.totalCost)}` : ""}
+                    </p>
+                  </div>
+
+                  {isCompleted && (
+                    <div>
+                      {isReviewed ? (
+                        <span className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-600">
+                          Already reviewed
+                        </span>
+                      ) : (
+                        <button
+                          onClick={() => setReviewBooking(b)}
+                          className="rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+                        >
+                          Leave a review
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         )}
       </section>
+
+      <ReviewModal
+        booking={reviewBooking}
+        onClose={() => setReviewBooking(null)}
+        onSubmitted={(id) => setReviewedIds((prev) => new Set(prev).add(id))}
+      />
     </div>
   );
 }

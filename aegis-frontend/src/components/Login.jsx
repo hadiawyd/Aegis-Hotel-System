@@ -30,19 +30,28 @@ export default function Login() {
     try {
       const { data } = await request('/auth/login', { method: 'POST', body: { email, password } });
 
-      // Works with the documented shape ({ token, role, userId, hotelId }) and
-      // the current backend shape ({ token, user: { user_id, role, hotel_id } }).
       const u = data.user ?? data;
+      const mustChangePassword = Boolean(
+        u.mustChangePassword ?? u.must_change_password ?? data.mustChangePassword
+      );
       const user = {
         userId: u.userId ?? u.user_id,
         name: u.name,
         role: u.role,
         hotelId: u.hotelId ?? u.hotel_id ?? null,
+        mustChangePassword,
       };
       setToken(data.token);
       setSessionUser(user);
 
       if (errorToast.current) toast.dismiss(errorToast.current);
+
+      if (mustChangePassword) {
+        toast.info('Please change your temporary password before continuing.');
+        navigate('/profile?changePassword=1', { replace: true });
+        return;
+      }
+
       toast.success(`Welcome back${user.name ? `, ${user.name}` : ''}!`);
       navigate(user.role === 'Admin' ? '/admin' : '/dashboard');
     } catch (err) {
@@ -55,7 +64,9 @@ export default function Login() {
         setError(err.message);
       }
       if (errorToast.current) toast.dismiss(errorToast.current);
-      errorToast.current = toast.error(err.status === 401 ? 'Login failed: invalid email or password.' : err.message);
+      errorToast.current = toast.error(
+        err.status === 401 ? 'Login failed: invalid email or password.' : err.message
+      );
     } finally {
       setSubmitting(false);
     }
@@ -123,6 +134,11 @@ export default function Login() {
             Register
           </Link>
         </p>
+        <div className="mt-4 flex justify-center gap-4 border-t border-gray-100 pt-3 text-xs text-blue-600">
+          <Link to="/hotels" className="hover:underline">Browse Hotels &amp; Rooms</Link>
+          <span className="text-gray-300">|</span>
+          <Link to="/help" className="hover:underline">Pricing, Rules &amp; Help</Link>
+        </div>
         <p className="mt-2 text-xs text-center text-gray-400">Admins: use the credentials provided by your hotel.</p>
       </div>
     </div>
