@@ -1,6 +1,7 @@
 // Bookings and payments, per the Aegis API Reference v3.0.0 (Deliverable 4, sections 1, 6
 // and 7.1) and the booking/payment transition tables in the Test Plan (Deliverable 5, 1.3).
 //
+//   POST /bookings/quote                Guest (price breakdown before booking)
 //   POST /bookings                      Guest
 //   GET  /bookings                      Guest (own), Admin (own hotel, with guest object)
 //   GET  /bookings/:bookingId           Guest (own), Admin (own hotel)
@@ -17,6 +18,7 @@ import {
   parsePagination,
   parsePositiveInt,
   parseTimestampWithOffset,
+  sendData,
   sendError,
   sendPage,
   validationError,
@@ -82,6 +84,19 @@ function toBooking(row, { withGuest }) {
 
 const fetchBooking = async (bookingId) =>
   (await query(`${BOOKING_SELECT} WHERE b.booking_id = $1`, [bookingId])).rows[0];
+
+const fetchActiveRoomForPricing = async (roomId) =>
+  (
+    await query(
+      `SELECT r.room_id, r.hotel_id, r.price_per_hour::float8 AS price_per_hour,
+              h.service_charge_percent::float8 AS service_charge_percent,
+              h.tax_percent::float8 AS tax_percent
+       FROM rooms r
+       INNER JOIN hotels h ON h.hotel_id = r.hotel_id
+       WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,
+      [roomId]
+    )
+  ).rows[0] ?? null;
 
 // Admins may only touch their own hotel (403); Guests only their own bookings (404,
 // so the existence of other guests' bookings is not revealed — TC-58, TC-59).
@@ -204,6 +219,47 @@ async function updateLockedBooking(req, res, decide) {
   }
 }
 
+// POST /bookings/quote — body { roomId, startTime, endTime } (API Reference 6.1).
+// Guest only. Returns the itemised calculateCost() breakdown without creating a booking.
+router.post(
+  '/quote',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (req.user?.role !== 'Guest') {
+      return sendError(res, 403, 'FORBIDDEN', 'Only Guests can request booking quotes.');
+    }
+
+    const { details, roomId, startDate, endDate } = parseSlot(req.body ?? {});
+    if (details.length > 0) return validationError(res, details);
+
+    const room = await fetchActiveRoomForPricing(roomId);
+    if (!room) {
+      return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
+    }
+
+    const breakdown = calculateCost({
+      pricePerHour: room.price_per_hour,
+      serviceChargePercent: room.service_charge_percent,
+      taxPercent: room.tax_percent,
+      startDate,
+      endDate,
+    });
+
+    return sendData(res, {
+      roomId: room.room_id,
+      pricePerHour: room.price_per_hour,
+      durationHours: breakdown.durationHours,
+      roomCharge: breakdown.roomCharge,
+      serviceChargePercent: room.service_charge_percent,
+      serviceCharge: breakdown.serviceCharge,
+      taxPercent: room.tax_percent,
+      tax: breakdown.tax,
+      totalCost: breakdown.totalCost,
+      currency: 'PKR',
+    });
+  })
+);
+
 // POST /bookings — body { roomId, startTime, endTime }; optional Idempotency-Key header
 // (API Reference 6.2). Guest only. guestId comes from the token and the price is computed
 // on the server. The overlap check is the database exclusion constraint, so of two
@@ -255,19 +311,10 @@ router.post(
     const replayed = await replay();
     if (replayed) return replayed;
 
-    const roomResult = await query(
-      `SELECT r.room_id, r.hotel_id, r.price_per_hour::float8 AS price_per_hour,
-              h.service_charge_percent::float8 AS service_charge_percent,
-              h.tax_percent::float8 AS tax_percent
-       FROM rooms r
-       INNER JOIN hotels h ON h.hotel_id = r.hotel_id
-       WHERE r.room_id = $1 AND r.is_active = TRUE AND h.is_active = TRUE`,
-      [roomId]
-    );
-    if (roomResult.rowCount === 0) {
+    const room = await fetchActiveRoomForPricing(roomId);
+    if (!room) {
       return sendError(res, 404, 'ROOM_NOT_FOUND', 'Room not found.');
     }
-    const room = roomResult.rows[0];
     const { totalCost } = calculateCost({
       pricePerHour: room.price_per_hour,
       serviceChargePercent: room.service_charge_percent,
