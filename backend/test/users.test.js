@@ -26,7 +26,7 @@ test('PUT /users/me updates name and phone', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.data.name, 'Bilal A.');
   assert.equal(res.body.data.phone, '03219999999');
-  assert.equal(res.body.data.cnicNo, '*********6543'); // untouched
+  assert.equal(res.body.data.cnicNo, '*********6543'); // not changed
 });
 
 test('PUT /users/me: any other field is a 422 and nothing is saved', async () => {

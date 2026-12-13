@@ -111,7 +111,7 @@ test('GET /reviews: ?rating= filter and its validation', async () => {
   assert.deepEqual(five.body.data.map((r) => r.bookingId), [5030]);
   assert.equal(five.body.meta.totalItems, 1);
   assert.equal((await app.request('/reviews?rating=1', { token: adminA })).body.data.length, 0);
-  assert.equal((await app.request('/reviews?rating=', { token: adminA })).body.data.length, 3); // empty = no filter
+  assert.equal((await app.request('/reviews?rating=', { token: adminA })).body.data.length, 3); // empty means no filter
   for (const rating of ['0', '6', 'abc', '2.5']) {
     assert.equal((await app.request(`/reviews?rating=${rating}`, { token: adminA })).status, 422, rating);
   }

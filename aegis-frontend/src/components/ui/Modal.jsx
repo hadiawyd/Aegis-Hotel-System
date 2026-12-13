@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-/** Accessible dialog: closes on Esc or backdrop click (unless `busy`). */
+/** Accessible dialog. Closes on Esc or a backdrop click (unless `busy`). */
 export default function Modal({ open, title, onClose, busy = false, children, footer, maxWidth = 'max-w-lg' }) {
   useEffect(() => {
     if (!open) return undefined;

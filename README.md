@@ -67,3 +67,20 @@ cd aegis-frontend && npm test      # Vitest
 ```
 
 CI (`.github/workflows/ci.yml`) runs both on every pull request into `develop`.
+
+### Load and rate-limit scripts
+
+These need a running API and a freshly seeded database (`npm run db:reset`). Run each one on its own.
+
+```bash
+cd backend
+# TC-81: 50 users search, 20 book one slot. Start the API with high limits first:
+#   RATE_LIMIT_AUTH_MAX=100000 RATE_LIMIT_API_MAX=100000 npm run dev
+npm run load:test
+# TC-10 and TC-11: start the API with the default limits
+npm run limit:login
+npm run limit:api
+```
+
+The API answers both at `/v1/...` (the documented base URL) and at the plain paths.
+

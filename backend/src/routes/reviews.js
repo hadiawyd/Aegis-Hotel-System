@@ -1,10 +1,10 @@
-// Reviews, per the Aegis API Reference v3.0.0 (section 8).
+// Reviews (API reference section 8).
 //
-//   POST /bookings/:bookingId/reviews   Guest (own, Completed booking). One review per booking.
-//   GET  /hotels/:hotelId/reviews       Public. Reviews shown on a hotel's listing.
-//   GET  /reviews                       Admin (own hotel). All feedback, optional ?rating=.
+//   POST /bookings/:bookingId/reviews   guest, own Completed booking, one review per booking
+//   GET  /hotels/:hotelId/reviews       public, shown on the hotel's page
+//   GET  /reviews                       admin, own hotel, optional ?rating=
 //
-// The first two live in their own routers, which app.js and hotels.js mount.
+// The first two have their own routers, mounted from app.js and hotels.js.
 import { Router } from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -18,7 +18,7 @@ import {
   validationError,
 } from '../utils/http.js';
 
-// "Ayesha Khan" becomes "Ayesha K." so the public list doesn't show full names.
+// "Ayesha Khan" becomes "Ayesha K." so the public list never shows full names
 const displayName = (name) => {
   const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'Guest';
@@ -34,7 +34,7 @@ const toPublicReview = (r) => ({
   createdAt: r.created_at,
 });
 
-// Same as the public item, plus the booking it belongs to.
+// the public item plus the booking it belongs to
 const toAdminReview = (r) => ({ ...toPublicReview(r), bookingId: r.booking_id });
 
 const LIST_SQL = `
@@ -54,7 +54,7 @@ bookingReviewsRouter.post(
       return sendError(res, 403, 'FORBIDDEN', 'Only guests can write reviews.');
     }
 
-    // A bad id can't be one of this guest's bookings, so it's a 404 like any other miss.
+    // a bad id can't be one of this guest's bookings, so it's a 404 like any other miss
     const bookingId = parsePositiveInt(req.params.bookingId);
     const booking = bookingId
       ? (
@@ -64,7 +64,7 @@ bookingReviewsRouter.post(
           )
         ).rows[0]
       : null;
-    // A booking that belongs to someone else looks the same as a missing one (API Reference 1.3).
+    // someone else's booking looks exactly like a missing one
     if (!booking || String(booking.guest_id) !== String(req.user.sub)) {
       return sendError(res, 404, 'BOOKING_NOT_FOUND', 'Booking not found.');
     }
@@ -110,7 +110,7 @@ bookingReviewsRouter.post(
         201
       );
     } catch (err) {
-      // reviews.booking_id is UNIQUE, which is the one-review-per-booking rule
+      // reviews.booking_id is UNIQUE, which is how we enforce one review per booking
       if (err.code === '23505') {
         return sendError(res, 409, 'REVIEW_ALREADY_EXISTS', 'This booking already has a review.');
       }

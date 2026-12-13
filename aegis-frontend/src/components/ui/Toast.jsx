@@ -11,7 +11,7 @@ const STYLES = {
 const ICONS = { success: '✓', error: '✕', warning: '!', info: 'i' };
 
 /**
- * Wrap the app in <ToastProvider>. Then in any component:
+ * Wrap the app in <ToastProvider>, then in any component:
  *   const toast = useToast();
  *   toast.success('Room added');  toast.error(err.message);
  */
@@ -24,7 +24,7 @@ export function ToastProvider({ children }) {
   const show = useCallback(
     (type, message, { duration = type === 'error' ? 6000 : 4000 } = {}) => {
       const id = nextId.current++;
-      setToasts((t) => [...t.slice(-3), { id, type, message }]); // keep at most 4
+      setToasts((t) => [...t.slice(-3), { id, type, message }]); // keep 4 at most
       if (duration > 0) setTimeout(() => dismiss(id), duration);
       return id;
     },

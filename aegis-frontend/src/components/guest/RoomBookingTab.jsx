@@ -33,8 +33,10 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [checkInDate, setCheckInDate] = useState(() => getTomorrowKarachiDate());
   const [staySlot, setStaySlot] = useState("1-night");
 
-  // Server-side filters & sorting (Task 3)
+  // Server-side filters and sorting (Task 3)
   const [roomType, setRoomType] = useState("All");
+  const [location, setLocation] = useState("All");
+  const [locations, setLocations] = useState([]);
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [minCapacity, setMinCapacity] = useState("");
@@ -61,6 +63,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
           startTime: checkIn,
           endTime: checkOut,
           roomType: roomType !== "All" ? roomType : undefined,
+          location: location !== "All" ? location : undefined,
           minPrice: minPrice || undefined,
           maxPrice: maxPrice || undefined,
           minCapacity: minCapacity || undefined,
@@ -81,14 +84,32 @@ export default function RoomBookingTab({ onBookingCreated }) {
     } finally {
       setLoading(false);
     }
-  }, [checkIn, checkOut, roomType, minPrice, maxPrice, minCapacity, sortBy, order, page]);
+  }, [checkIn, checkOut, roomType, location, minPrice, maxPrice, minCapacity, sortBy, order, page]);
 
   useEffect(() => {
     fetchAvailableRooms();
   }, [fetchAvailableRooms]);
 
+  // The cities for the location filter come from the hotels themselves.
+  useEffect(() => {
+    let cancelled = false;
+    request("/hotels", { query: { limit: 100 } })
+      .then(({ data }) => {
+        if (cancelled) return;
+        const cities = (Array.isArray(data) ? data : [])
+          .map((h) => h.location)
+          .filter(Boolean);
+        setLocations([...new Set(cities)].sort());
+      })
+      .catch(() => {}); // filter just stays empty if hotels won't load
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleFilterReset = () => {
     setRoomType("All");
+    setLocation("All");
     setMinPrice("");
     setMaxPrice("");
     setMinCapacity("");
@@ -151,7 +172,27 @@ export default function RoomBookingTab({ onBookingCreated }) {
           </button>
         </div>
 
-        <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 md:grid-cols-6">
+        <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
+          <div>
+            <label htmlFor="room-location" className="mb-1 block text-xs font-semibold text-slate-500">Location</label>
+            <select
+              id="room-location"
+              value={location}
+              onChange={(e) => {
+                setLocation(e.target.value);
+                setPage(1);
+              }}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800"
+            >
+              <option value="All">All</option>
+              {locations.map((city) => (
+                <option key={city} value={city}>
+                  {city}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-500">Room Type</label>
             <select

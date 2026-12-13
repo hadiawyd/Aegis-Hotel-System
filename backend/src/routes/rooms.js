@@ -1,12 +1,12 @@
-// Rooms, per the Aegis API Reference v3.0.0 (Deliverable 4, section 5).
+// Rooms (API reference section 5).
 //
-//   GET    /rooms                       Public. Search and filter rooms (Hotel.searchRooms(criteria)).
-//   GET    /rooms/available             Public. Available rooms for a required time range.
-//   GET    /rooms/:roomId               Public. Room details with its hotel's active amenities.
-//   GET    /rooms/:roomId/availability  Public. Active booked slots for one room.
-//   POST   /rooms                       Admin. Add a room to the Admin's hotel.
-//   PUT    /rooms/:roomId               Admin (own hotel). Update a room.
-//   DELETE /rooms/:roomId               Admin (own hotel). Deactivate a room (soft delete, BR-11).
+//   GET    /rooms                       public, search and filter
+//   GET    /rooms/available             public, free rooms for a required time range
+//   GET    /rooms/:roomId               public, room details with the hotel's active amenities
+//   GET    /rooms/:roomId/availability  public, booked slots for one room
+//   POST   /rooms                       admin, adds a room to the admin's hotel
+//   PUT    /rooms/:roomId               admin, own hotel
+//   DELETE /rooms/:roomId               admin, own hotel, soft delete (BR-11)
 import { Router } from 'express';
 import { pool, query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -38,8 +38,8 @@ function parseCalendarDate(value) {
   return trimmed;
 }
 
-// Room availability is never set manually: a room is free for a range when no active
-// booking overlaps it (BR-10). Matches the bookings_no_overlap exclusion constraint.
+// Availability is never set by hand: a room is free for a range when no active booking
+// overlaps it (BR-10). Mirrors the bookings_no_overlap exclusion constraint.
 const NO_OVERLAPPING_BOOKING = (startParam, endParam) => `
   NOT EXISTS (
     SELECT 1 FROM bookings b
@@ -66,8 +66,7 @@ const toAmenity = (row) => ({
   iconUrl: row.icon_url,
 });
 
-// Shared handler for GET /rooms (5.1, optional time range) and GET /rooms/available
-// (5.2, required time range).
+// Shared handler for GET /rooms (time range optional) and GET /rooms/available (required).
 // Query: hotelId, location, roomType, minCapacity, minPrice, maxPrice,
 //        startTime + endTime, sortBy (price|capacity), order (asc|desc), page, limit.
 function searchRooms({ requireTimeRange }) {
@@ -78,6 +77,8 @@ function searchRooms({ requireTimeRange }) {
 
     const hotelId = has('hotelId') ? parsePositiveInt(q.hotelId) : null;
     if (has('hotelId') && !hotelId) details.push({ field: 'hotelId', issue: 'Must be a positive integer.' });
+    // /rooms/available searches one hotel, so hotelId is mandatory there
+    if (requireTimeRange && !has('hotelId')) details.push({ field: 'hotelId', issue: 'hotelId is required.' });
 
     if (has('location') && (typeof q.location !== 'string' || !q.location.trim())) {
       details.push({ field: 'location', issue: 'Must be a non-empty string.' });
@@ -103,7 +104,7 @@ function searchRooms({ requireTimeRange }) {
       details.push({ field: 'maxPrice', issue: 'Must be greater than or equal to minPrice.' });
     }
 
-    // check_in + check_out (Scrum 42) or startTime + endTime (API Ref 5.1 / 5.2).
+    // check_in + check_out (the original search params) or startTime + endTime (API reference)
     const rawCheckIn = has('check_in') ? q.check_in : q.startTime;
     const rawCheckOut = has('check_out') ? q.check_out : q.endTime;
     const hasCheckIn = rawCheckIn !== undefined;
@@ -181,6 +182,12 @@ function searchRooms({ requireTimeRange }) {
 
     if (details.length > 0) return validationError(res, details);
 
+    // unknown or inactive hotel is a 404 on the "free rooms of one hotel" route
+    if (requireTimeRange) {
+      const hotel = await query('SELECT 1 FROM hotels WHERE hotel_id = $1 AND is_active = TRUE', [hotelId]);
+      if (hotel.rowCount === 0) return sendError(res, 404, 'HOTEL_NOT_FOUND', 'Hotel not found.');
+    }
+
     const params = [];
     const conditions = ['r.is_active = TRUE', 'h.is_active = TRUE'];
     const param = (value) => {
@@ -228,16 +235,16 @@ function searchRooms({ requireTimeRange }) {
   });
 }
 
-// GET /rooms — API Reference 5.1.
+// GET /rooms
 router.get('/', searchRooms({ requireTimeRange: false }));
 
-// GET /rooms/available — API Reference 5.2.
-// Registered before /:roomId so Express does not treat "available" as a :roomId parameter.
+// GET /rooms/available
+// Registered before /:roomId so Express does not read "available" as a roomId.
 router.get('/available', searchRooms({ requireTimeRange: true }));
 
-// GET /rooms/:roomId/availability — API Reference 5.4.
-// Public. Returns active bookedSlots (Confirmed, CheckedIn, Completed) matching bookings_no_overlap.
-// Optional query filters: startTime + endTime (ISO-8601 with UTC offset) and/or date (YYYY-MM-DD, PKT).
+// GET /rooms/:roomId/availability
+// Public. Returns the booked slots (Confirmed, CheckedIn, Completed), same set as bookings_no_overlap.
+// Optional filters: startTime + endTime (ISO-8601 with UTC offset) and/or date (YYYY-MM-DD, PKT).
 router.get(
   '/:roomId/availability',
   asyncHandler(async (req, res) => {
@@ -336,8 +343,8 @@ router.get(
   })
 );
 
-// GET /rooms/:roomId — API Reference 5.3.
-// Public. Returns an active room in an active hotel, with that hotel's active amenities.
+// GET /rooms/:roomId
+// Public. An active room in an active hotel, plus that hotel's active amenities.
 router.get(
   '/:roomId',
   asyncHandler(async (req, res) => {
@@ -374,7 +381,7 @@ router.get(
   })
 );
 
-// ---------- Admin room management ----------
+// ---------- admin room management ----------
 
 const ROOM_COLUMNS = `room_id, hotel_id, room_number, room_type, capacity,
   price_per_hour::float8 AS price_per_hour, description`;
@@ -386,11 +393,9 @@ const roomNumberTaken = (res) =>
     { field: 'roomNumber', issue: 'Room number already exists.' },
   ]);
 
-/**
- * Validates room fields (API Reference 5.5). With `partial`, every field is optional but at
- * least one is required (5.6). Returns { details, values } where values holds only the
- * fields that were sent, normalised for the database.
- */
+// Checks the room fields. With `partial` every field is optional but at least one is needed
+// (PUT). Gives back { details, values }, where values only holds the fields that were sent,
+// cleaned up for the database.
 function validateRoomBody(body, { partial }) {
   const details = [];
   const values = {};
@@ -452,10 +457,8 @@ function validateRoomBody(body, { partial }) {
   return { details, values };
 }
 
-/**
- * Locks an active room for update inside `client`'s transaction and checks ownership.
- * Sends 422 / 404 / 403 and returns null when the caller cannot act on it.
- */
+// Locks an active room for update inside the client's transaction and checks the admin owns it.
+// Sends 422 / 404 / 403 and returns null when the caller can't act on it.
 async function lockOwnRoom(client, req, res) {
   const roomId = parsePositiveInt(req.params.roomId);
   if (!roomId) {
@@ -477,13 +480,13 @@ async function lockOwnRoom(client, req, res) {
   return rows[0];
 }
 
-/** Runs `fn(client)` in a transaction; rolls back if it returns without committing. */
+// Runs fn(client) in a transaction, rolling back if it returns without committing.
 async function inTransaction(fn) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const result = await fn(client);
-    await client.query('ROLLBACK').catch(() => {}); // no-op after COMMIT
+    await client.query('ROLLBACK').catch(() => {}); // harmless after a COMMIT
     return result;
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -493,7 +496,7 @@ async function inTransaction(fn) {
   }
 }
 
-// POST /rooms — add a room to the Admin's own hotel (API Reference 5.5).
+// POST /rooms, adds a room to the admin's own hotel.
 // Body: roomNumber*, roomType*, pricePerHour*, capacity*, description.
 router.post(
   '/',
@@ -526,8 +529,8 @@ router.post(
   })
 );
 
-// PUT /rooms/:roomId — update a room (API Reference 5.6). All fields optional, at least one.
-// Changing pricePerHour does not change totalCost of existing bookings (it is stored per booking).
+// PUT /rooms/:roomId, all fields optional but at least one.
+// Changing pricePerHour does not touch totalCost on existing bookings, each booking stores its own.
 router.put(
   '/:roomId',
   requireAuth,
@@ -558,7 +561,7 @@ router.put(
   })
 );
 
-// DELETE /rooms/:roomId — deactivate a room (soft delete, BR-11; API Reference 5.7).
+// DELETE /rooms/:roomId, soft delete (BR-11).
 // Refused while the room has upcoming active bookings. Past bookings keep pointing at it.
 router.delete(
   '/:roomId',

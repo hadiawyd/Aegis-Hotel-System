@@ -1,8 +1,8 @@
-// Auth, per the Aegis API Reference v3.0.0.
+// Auth (API reference section 2).
 //
-//   POST /auth/register  Create a Guest account.
-//   POST /auth/login     Returns a JWT plus the public user fields.
-//   POST /auth/logout    Revokes the caller's token (token_denylist).
+//   POST /auth/register  new Guest account
+//   POST /auth/login     JWT plus the public user fields
+//   POST /auth/logout    revokes the caller's token (token_denylist)
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -22,7 +22,7 @@ const MIN_AGE = 18;
 
 const asString = (value) => (typeof value === 'string' ? value.trim() : '');
 
-// Parses YYYY-MM-DD as a real calendar date, or returns null.
+// YYYY-MM-DD as a real calendar date, or null
 function parseDate(value) {
   if (!DATE_RE.test(value)) return null;
   const parsed = new Date(`${value}T00:00:00Z`);
@@ -30,7 +30,7 @@ function parseDate(value) {
   return parsed.toISOString().slice(0, 10) === value ? parsed : null;
 }
 
-// Whole years between the birth date and today (both in UTC).
+// Whole years between the birth date and today, both in UTC
 function ageInYears(birth, now = new Date()) {
   let age = now.getUTCFullYear() - birth.getUTCFullYear();
   const hadBirthday =
@@ -47,7 +47,7 @@ function validateRegistration(body) {
   const email = asString(body.email).toLowerCase();
   const password = typeof body.password === 'string' ? body.password : '';
   const phone = asString(body.phone);
-  // date_of_birth / cnic are the old names, still accepted until the frontend Register change is merged.
+  // date_of_birth and cnic are the old names, still accepted until the frontend Register change is merged
   const dateOfBirth = asString(body.dateOfBirth ?? body.date_of_birth);
   const cnic = asString(body.cnicNo ?? body.cnic);
 
@@ -115,7 +115,7 @@ router.post(
 
       return sendData(res, { userId: rows[0].user_id, role: rows[0].role }, 201);
     } catch (err) {
-      // Case-insensitive unique index on email (uq_users_email).
+      // unique index on lower(email) (uq_users_email)
       if (err.code === '23505') {
         return sendError(res, 409, 'EMAIL_ALREADY_EXISTS', 'Email is already registered.', [
           { field: 'email', issue: 'Email is already registered.' },
@@ -149,7 +149,7 @@ router.post(
     );
 
     const user = rows[0];
-    // Generic message either way so callers cannot probe registered emails.
+    // same message for both cases so nobody can probe which emails are registered
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Invalid credentials.');
     }
@@ -166,7 +166,7 @@ router.post(
       { sub: String(user.user_id), role: user.role, hotel_id: user.hotel_id },
       secret,
       // jti makes every token unique, even for two logins in the same second,
-      // so logging one out can't revoke the other.
+      // so logging one out can't revoke the other
       { expiresIn, jwtid: crypto.randomUUID() }
     );
 
@@ -181,7 +181,7 @@ router.post(
   })
 );
 
-// POST /auth/logout: denylists sha256(token) until the token would have expired anyway.
+// POST /auth/logout: denylists sha256(token) until the token would have expired anyway
 router.post(
   '/logout',
   requireAuth,
@@ -192,7 +192,7 @@ router.post(
        ON CONFLICT (token_hash) DO NOTHING`,
       [hashToken(req.token), req.user.exp]
     );
-    // Housekeeping: expired tokens can't be used anyway, so drop their rows.
+    // housekeeping, expired tokens are useless anyway so drop their rows
     await query('DELETE FROM token_denylist WHERE expires_at < now()');
 
     return sendData(res, { message: 'Logged out.' });

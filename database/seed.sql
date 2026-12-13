@@ -25,8 +25,8 @@
 --   5011  Guest A  Hotel B  900  day+1 10:00-12:00  Cancelled  Paid     4384.80  same slot as 5077:
 --         a cancelled booking does not hold its slot; Paid, so Admin B still has to record the refund.
 -- Counts: Guest A 2, Guest B 3 (TC-57); Hotel A 3, Hotel B 2 (TC-58).
--- Room 405 is free tomorrow 14:00-17:00 (TC-49). Fixtures that conflict with this baseline
--- (e.g. 405 booked tomorrow 14-17 for TC-43/51, 15+ rooms for TC-46) are created per test case.
+-- Room 405 is free tomorrow 14:00-17:00 (TC-49). Fixtures that clash with this baseline
+-- (e.g. 405 booked tomorrow 14-17 for TC-43/51, 15+ rooms for TC-46) get created per test case.
 --
 -- Prices follow the API oracle: room charge + 5% service + 16% tax on (room + service),
 -- e.g. 3 h x 1500 = 4500 + 225 + 756 = 5481.00.

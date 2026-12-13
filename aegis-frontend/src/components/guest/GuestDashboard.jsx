@@ -43,7 +43,7 @@ export default function GuestDashboard() {
     try {
       await request("/auth/logout", { method: "POST" });
     } catch {
-      // Token is cleared locally either way.
+      // token gets cleared locally either way
     }
     clearToken();
     toast.info("You have been logged out.");

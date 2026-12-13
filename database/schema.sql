@@ -1,6 +1,6 @@
 -- Aegis Hotel Management System - PostgreSQL schema (Team H.A.R.B.), API contract v3.0.0
 -- Tables, types and column-level rules. Cross-row integrity (double-booking exclusion,
--- uniqueness) and all indexes live in constraints.sql, applied right after this file.
+-- uniqueness) and all indexes live in constraints.sql, which runs right after this file.
 -- Apply order: schema.sql -> constraints.sql -> seed.sql   (npm run db:reset)
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;

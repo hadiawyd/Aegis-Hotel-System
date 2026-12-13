@@ -29,12 +29,13 @@ export default function ReviewModal({ booking, onClose, onSubmitted }) {
       onSubmitted(booking.bookingId);
       onClose();
     } catch (err) {
-      if (err.status === 409) {
+      if (err.code === "REVIEW_ALREADY_EXISTS") {
         setError("Already reviewed.");
         toast.info("This booking has already been reviewed.");
         onSubmitted(booking.bookingId);
       } else {
-        setError(err.message || "Failed to submit review.");
+        // covers REVIEW_NOT_ALLOWED (booking not Completed) and 422 validation messages
+        setError(err.fieldErrors?.rating || err.fieldErrors?.comment || err.message || "Failed to submit review.");
       }
     } finally {
       setSubmitting(false);
@@ -97,8 +98,7 @@ export default function ReviewModal({ booking, onClose, onSubmitted }) {
             <textarea
               id="review-comment"
               rows={4}
-              maxLength={999}
-              required
+              maxLength={1000}
               value={comment}
               onChange={(e) => setComment(e.target.value)}
               placeholder="Share your experience..."

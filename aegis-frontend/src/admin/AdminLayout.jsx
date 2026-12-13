@@ -25,7 +25,7 @@ export default function AdminLayout() {
   const [loading, setLoading] = useState(() => !getSessionUser()?.hotelId);
   const token = getToken();
 
-  // Older sessions may not have the user saved; fetch it once.
+  // Older sessions might not have the user saved, so fetch it once.
   useEffect(() => {
     if (!token || admin?.hotelId) return;
     let cancelled = false;
@@ -70,7 +70,7 @@ export default function AdminLayout() {
     try {
       await request('/auth/logout', { method: 'POST' });
     } catch {
-      // Token is cleared locally either way.
+      // token gets cleared locally either way
     }
     clearToken();
     toast.info('You have been logged out.');

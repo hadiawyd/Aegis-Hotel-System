@@ -10,7 +10,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../database');
-// Order matters: constraints.sql runs before seed.sql so the seed is validated by every rule.
+// Order matters: constraints.sql goes before seed.sql so the seed gets checked by every rule.
 for (const file of ['schema.sql', 'constraints.sql', 'seed.sql']) {
   await pool.query(readFileSync(path.join(dir, file), 'utf8'));
   console.log(`applied ${file}`);

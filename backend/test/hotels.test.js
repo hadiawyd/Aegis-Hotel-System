@@ -104,3 +104,41 @@ test('changing charges leaves existing bookings\' totalCost alone', async () => 
   const b = adminRes.body.data.find((x) => String(x.bookingId) === '5042' || x.bookingId === 5042);
   if (b) assert.equal(Number(b.totalCost), 5481);
 });
+
+// ---- Admin story: cancellation window, service charge and tax drive the rules for new quotes ----
+const at = (days, hours = 0) =>
+  new Date(Math.ceil((Date.now() + days * 864e5 + hours * 36e5) / 6e4) * 6e4).toISOString().replace(/\.\d+Z/, 'Z');
+
+test('new quotes use the Admin\'s service charge and tax (room 407: 3 h x 1000)', async () => {
+  assert.equal((await put(1, { serviceChargePercent: 10, taxPercent: 20 })).status, 200);
+  const quote = await app.request('/bookings/quote', {
+    method: 'POST', token: guest, body: { roomId: 407, startTime: at(30), endTime: at(30, 3) },
+  });
+  assert.equal(quote.status, 200);
+  // 3000 room + 300 service (10%) + 660 tax (20% of 3300) = 3960
+  assert.deepEqual(
+    [quote.body.data.roomCharge, quote.body.data.serviceCharge, quote.body.data.tax, quote.body.data.totalCost],
+    [3000, 300, 660, 3960]
+  );
+  assert.equal(quote.body.data.serviceChargePercent, 10);
+  assert.equal(quote.body.data.taxPercent, 20);
+
+  assert.equal((await put(1, { serviceChargePercent: 0, taxPercent: 0 })).status, 200);
+  const free = await app.request('/bookings/quote', {
+    method: 'POST', token: guest, body: { roomId: 407, startTime: at(30), endTime: at(30, 3) },
+  });
+  assert.equal(free.body.data.totalCost, 3000);
+});
+
+test('the cancellation window the Admin sets decides whether a Guest may cancel', async () => {
+  // Guest B's booking 5042 starts about two days from now.
+  const guestB = (await loginAs(app, SEED_USERS.guestB)).token;
+  assert.equal((await put(1, { cancellationWindowHours: 168 })).status, 200); // a full week
+  const blocked = await app.request('/bookings/5042/cancel', { method: 'POST', token: guestB, body: { reason: 'Plans changed' } });
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.body.error.errorCode, 'BOOKING_NOT_CANCELLABLE');
+
+  assert.equal((await put(1, { cancellationWindowHours: 0 })).status, 200);
+  const allowed = await app.request('/bookings/5042/cancel', { method: 'POST', token: guestB, body: { reason: 'Plans changed' } });
+  assert.equal(allowed.status, 200);
+});

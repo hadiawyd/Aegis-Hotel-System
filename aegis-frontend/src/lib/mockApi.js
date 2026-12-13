@@ -1,7 +1,7 @@
 /**
  * In-browser mock of the Aegis API (v3.0.0 reference) for frontend demos
- * before the backend routes exist. Enabled with VITE_USE_MOCK=true.
- * Data resets on page reload. Seed mirrors database/seed.sql (password: Password1).
+ * before the backend routes existed. Turn it on with VITE_USE_MOCK=true.
+ * Data resets on page reload. The seed mirrors database/seed.sql (password: Password1).
  *
  * Covers: POST /auth/login, POST /auth/register, POST /auth/logout,
  *         GET/PUT /users/me, PUT /users/me/password,
@@ -77,7 +77,7 @@ let amenities = [
 ];
 let nextAmenityId = 100;
 
-// Booking 5030 is the Completed stay in the seed; the rest are older stays so the
+// Booking 5030 is the Completed stay in the seed, the rest are older stays so the
 // Admin Reviews page has enough rows to paginate.
 const REVIEW_COMMENTS = [
   'Clean room and a quick check-in.', 'Great location, a bit noisy at night.', 'Staff were very helpful.',
@@ -225,7 +225,7 @@ export async function mockFetch(pathWithQuery, init) {
   const body = init.body ? JSON.parse(init.body) : {};
   const me = currentUser(init);
 
-  // --- auth (shape matches the current backend) ---
+  // --- auth (same shape as the real backend) ---
   if (method === 'POST' && path === '/auth/login') {
     const u = users.find((x) => x.email === String(body.email ?? '').toLowerCase());
     if (!u || body.password !== 'Password1') return fail(401, 'INVALID_CREDENTIALS', 'Invalid credentials.');

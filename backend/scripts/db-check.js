@@ -1,4 +1,4 @@
-// Sanity-checks the database. Usage: npm run db:check (run db:reset again afterwards)
+// Sanity checks for the database. Usage: npm run db:check (run db:reset again afterwards)
 import { pool } from '../src/config/db.js';
 
 let failed = 0;

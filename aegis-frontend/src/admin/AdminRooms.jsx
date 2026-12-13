@@ -7,7 +7,7 @@ import { LoadingBlock, LoadingButton } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 import Pagination from './Pagination';
 
-// SCRUM-51 — Admin Room Management panel/modal (story "Manage Rooms").
+// SCRUM-51 - Admin Room Management panel/modal (story "Manage Rooms").
 // API: GET /rooms?hotelId, POST /rooms, PUT /rooms/{id}, DELETE /rooms/{id}
 
 const ROOM_TYPES = ['Single', 'Double', 'Suite'];
@@ -114,7 +114,7 @@ export default function AdminRooms() {
         await request('/rooms', { method: 'POST', body: payload });
         toast.success(`Room ${payload.roomNumber} added.`);
       } else {
-        // Only send fields that changed (API: all optional, at least one).
+        // only send fields that changed (API: all optional, at least one)
         const orig = editor.room;
         const changed = Object.fromEntries(
           Object.entries(payload).filter(([k, v]) => String(v) !== String(orig[k] ?? ''))
@@ -150,7 +150,7 @@ export default function AdminRooms() {
       await request(`/rooms/${toDelete.roomId}`, { method: 'DELETE' });
       toast.success(`Room ${toDelete.roomNumber} deleted.`);
       setToDelete(null);
-      // Step back a page if we just removed the last room on it.
+      // go back a page if we just removed the last room on it
       if (rooms.length === 1 && page > 1) setPage((p) => p - 1);
       else load();
     } catch (err) {

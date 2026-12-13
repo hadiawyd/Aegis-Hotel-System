@@ -6,7 +6,7 @@ import { LoadingBlock, LoadingButton } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 import { changedFields, normalizeHotel, toForm, validateHotelForm } from './hotelForm';
 
-// SCRUM-78 — Admin Hotel Settings page (story SCRUM-21 "Hotel Policies").
+// SCRUM-78 - Admin Hotel Settings page (story SCRUM-21 "Hotel Policies").
 // API: GET /hotels/{hotelId}, PUT /hotels/{hotelId} (Admin, own hotel only).
 
 const inputCls = 'w-full rounded-md border border-gray-300 p-2 text-sm focus:border-blue-500 focus:outline-none';

@@ -11,7 +11,7 @@ before(async () => {
 });
 after(() => app.close());
 
-// Every error body must look like { error: { code, errorCode, message, details } }
+// Every error body should look like { error: { code, errorCode, message, details } }
 const assertEnvelope = ({ status, body }, code, errorCode) => {
   assert.equal(status, code);
   assert.equal(body.error.code, code);
@@ -84,7 +84,7 @@ test('register: bad input -> 422, duplicate email -> 409 EMAIL_ALREADY_EXISTS', 
 });
 
 test('/users/me for a user that no longer exists -> 404 USER_NOT_FOUND envelope', async () => {
-  // A token can outlive its account, so sign one for an id that isn't in the DB.
+  // A token can outlive its account, so sign one for an id that's not in the DB.
   const token = jwt.sign({ sub: '999999', role: 'Guest', hotel_id: null }, process.env.JWT_SECRET, { expiresIn: 60 });
   assertEnvelope(await app.request('/users/me', { token }), 404, 'USER_NOT_FOUND');
 });

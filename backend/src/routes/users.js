@@ -1,8 +1,8 @@
-// Profile endpoints, per the Aegis API Reference v3.0.0.
+// Profile endpoints (API reference section 3).
 //
-//   GET /users/me             Current user's profile (CNIC masked).
-//   PUT /users/me             Update name and phone only.
-//   PUT /users/me/password    Change password (verifies the current one).
+//   GET /users/me             your profile, CNIC masked
+//   PUT /users/me             name and phone only
+//   PUT /users/me/password    change password, checks the current one first
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { query } from '../config/db.js';
@@ -15,7 +15,7 @@ const router = Router();
 
 const EDITABLE = ['name', 'phone'];
 
-// Loads the profile. CNIC is decrypted server-side and masked down to its last 4 digits.
+// Loads the profile. The CNIC is decrypted on the server and cut down to its last 4 digits.
 async function loadProfile(userId) {
   const key = process.env.CNIC_ENCRYPTION_KEY;
   if (!key) {
@@ -62,7 +62,7 @@ router.get(
   })
 );
 
-// PUT /users/me: name and phone only, anything else is a 422.
+// PUT /users/me: name and phone only, anything else is a 422
 router.put(
   '/me',
   requireAuth,
@@ -137,7 +137,7 @@ router.put(
     ]);
     if (rows.length === 0) return userNotFound(res);
 
-    // The API Reference asks for 401 (not 422) when the current password is wrong.
+    // the API reference wants a 401 here (not a 422) when the current password is wrong
     if (!(await bcrypt.compare(currentPassword, rows[0].password_hash))) {
       return sendError(res, 401, 'INVALID_CREDENTIALS', 'Current password is incorrect.', [
         { field: 'currentPassword', issue: 'Current password is incorrect.' },

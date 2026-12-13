@@ -1,11 +1,11 @@
-// Amenities, per the Aegis API Reference v3.0.0.
+// Amenities (API reference section 4).
 //
-//   GET    /hotels/:hotelId/amenities   Public. Active amenities of a hotel.
-//   POST   /hotels/:hotelId/amenities   Admin (own hotel). Add an amenity.
-//   PUT    /amenities/:amenityId        Admin (own hotel). Update an amenity.
-//   DELETE /amenities/:amenityId        Admin (own hotel). Soft delete (is_active = FALSE).
+//   GET    /hotels/:hotelId/amenities   public, active ones only
+//   POST   /hotels/:hotelId/amenities   admin, own hotel
+//   PUT    /amenities/:amenityId        admin, own hotel
+//   DELETE /amenities/:amenityId        admin, own hotel, soft delete (is_active = FALSE)
 //
-// The two /hotels/:hotelId/amenities routes live in `hotelAmenitiesRouter`, which hotels.js mounts.
+// The two /hotels/:hotelId/amenities routes live in hotelAmenitiesRouter, which hotels.js mounts.
 import { Router } from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -38,7 +38,7 @@ const duplicateName = (res) =>
 const forbidden = (res) =>
   sendError(res, 403, 'FORBIDDEN', 'Admins can only manage their own hotel.');
 
-/** Validates a create (all required) or update (partial) body. Returns { details, values }. */
+// Checks a create body (everything required) or an update body (partial). Gives back { details, values }.
 function validateAmenity(body, partial) {
   const src = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   const details = [];
@@ -129,7 +129,7 @@ hotelAmenitiesRouter.post(
       );
       return sendData(res, toAmenity(rows[0]), 201);
     } catch (err) {
-      // uq_amenities_name_per_hotel: (hotel_id, lower(name)) among active amenities
+      // uq_amenities_name_per_hotel: one active amenity name per hotel, ignoring case
       if (err.code === '23505') return duplicateName(res);
       throw err;
     }
@@ -139,7 +139,7 @@ hotelAmenitiesRouter.post(
 // ---- /amenities/:amenityId ----
 const router = Router();
 
-// Loads an active amenity and checks it belongs to the Admin's hotel; sends the error and returns null otherwise.
+// Loads an active amenity and checks it belongs to the admin's hotel. Sends the error and returns null if not.
 async function loadOwnAmenity(req, res) {
   const amenityId = parsePositiveInt(req.params.amenityId);
   if (!amenityId) {

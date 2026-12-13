@@ -136,8 +136,6 @@ export default function Login() {
         </p>
         <div className="mt-4 flex justify-center gap-4 border-t border-gray-100 pt-3 text-xs text-blue-600">
           <Link to="/hotels" className="hover:underline">Browse Hotels &amp; Rooms</Link>
-          <span className="text-gray-300">|</span>
-          <Link to="/help" className="hover:underline">Pricing, Rules &amp; Help</Link>
         </div>
         <p className="mt-2 text-xs text-center text-gray-400">Admins: use the credentials provided by your hotel.</p>
       </div>

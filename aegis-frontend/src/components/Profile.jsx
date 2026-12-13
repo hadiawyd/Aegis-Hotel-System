@@ -84,7 +84,7 @@ export default function Profile() {
     try {
       await request('/auth/logout', { method: 'POST' });
     } catch {
-      // Clear local session regardless
+      // clear the local session no matter what
     }
     clearToken();
     navigate('/login', { replace: true });

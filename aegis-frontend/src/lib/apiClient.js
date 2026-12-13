@@ -4,10 +4,10 @@ import { mockFetch } from './mockApi';
 /**
  * Error thrown for any non-2xx response.
  *  - status:      HTTP status (0 = server unreachable)
- *  - code:        API errorCode, e.g. ROOM_UNAVAILABLE (may be undefined)
+ *  - code:        API errorCode, e.g. ROOM_UNAVAILABLE (can be undefined)
  *  - fieldErrors: { fieldName: message } built from error.details, so forms
- *                 can show the message under the matching input (API ref 1.1)
- *  - retryAfter:  seconds from the Retry-After header on 429
+ *                 can show it under the matching input (API ref 1.1)
+ *  - retryAfter:  seconds from the Retry-After header on a 429
  */
 export class ApiError extends Error {
   constructor({ status, code, message, fieldErrors = {}, retryAfter = null }) {
@@ -29,8 +29,8 @@ const FALLBACK_MESSAGES = {
   503: 'Service unavailable. Please try again in a moment.',
 };
 
-// Accepts both the documented envelope { error: { code, errorCode, message, details } }
-// and the current backend's flat shape { error: 'text', details: ['text'] }.
+// Takes both the documented envelope { error: { code, errorCode, message, details } }
+// and the older flat shape { error: 'text', details: ['text'] }.
 function toApiError(status, body, retryAfter) {
   const err = body?.error;
   let message;
@@ -67,8 +67,8 @@ function toApiError(status, body, retryAfter) {
 
 /**
  * request('/rooms', { method: 'POST', body: {...}, query: {...}, keepSession })
- * Resolves to { data, meta, warnings } (envelope unwrapped; plain bodies are
- * returned as data so the existing /auth and /users routes keep working).
+ * Resolves to { data, meta, warnings } (envelope unwrapped, plain bodies come back
+ * as data so the /auth and /users routes keep working).
  */
 export async function request(path, { method = 'GET', body, query, headers = {}, keepSession = false } = {}) {
   const qs = query
@@ -84,8 +84,8 @@ export async function request(path, { method = 'GET', body, query, headers = {},
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      // The API reference uses x-access-token; the current backend reads
-      // Authorization: Bearer. Sending both works with either.
+      // The API reference says x-access-token, the old backend read Authorization: Bearer.
+      // Sending both works with either.
       ...(token ? { 'x-access-token': token, Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
@@ -103,7 +103,7 @@ export async function request(path, { method = 'GET', body, query, headers = {},
 
   if (!res.ok) {
     const retryAfter = Number(res.headers?.get?.('Retry-After')) || null;
-    // 401 normally means the session is over. keepSession is for calls where it only means
+    // A 401 usually means the session is over. keepSession is for calls where it only means
     // "wrong value", like a mistyped current password.
     if (res.status === 401 && token && !keepSession) clearToken();
     throw toApiError(res.status, json, retryAfter);
@@ -117,7 +117,7 @@ export async function request(path, { method = 'GET', body, query, headers = {},
   };
 }
 
-// ---- Normalisers: accept camelCase (API ref) or snake_case (DB/backend) ----
+// ---- Normalisers: take camelCase (API ref) or snake_case (DB/backend) ----
 
 const pick = (o, ...keys) => {
   for (const k of keys) if (o?.[k] !== undefined) return o[k];

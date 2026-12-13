@@ -1,6 +1,6 @@
 name: CI
 
-# Runs on every PR into develop so nothing broken gets merged.
+# Runs on every PR into develop so broken stuff doesn't get merged.
 on:
   pull_request:
     branches: [develop]
@@ -19,7 +19,7 @@ jobs:
           POSTGRES_DB: aegis
         ports:
           - 5432:5432
-        # Wait until postgres actually accepts connections before the steps start
+        # wait until postgres really accepts connections before the steps start
         options: >-
           --health-cmd "pg_isready -U aegis"
           --health-interval 5s
@@ -28,7 +28,7 @@ jobs:
 
     env:
       DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
-      # Dummy values, only used in CI. The cnic key has to match seed.sql.
+      # Dummy values, CI only. The cnic key has to match seed.sql.
       JWT_SECRET: ci-only-jwt-secret
       CNIC_ENCRYPTION_KEY: dev-only-cnic-key
 
@@ -46,8 +46,8 @@ jobs:
       - run: npm ci
       # Rebuild schema + constraints + seed so tests start from a known state
       - run: npm run db:reset
-      # db:check holds the real backend checks (constraints, seed, races).
-      # npm test alone finds no test files, so don't rely on it by itself.
+      # db:check has the real backend checks (constraints, seed, races).
+      # npm test alone finds no test files here, so don't lean on it by itself.
       - run: npm run db:check
       - run: npm test
 

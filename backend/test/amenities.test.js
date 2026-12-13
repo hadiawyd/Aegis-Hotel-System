@@ -49,7 +49,7 @@ test('POST creates an amenity (201) and it shows in the public list', async () =
 test('POST/PUT/DELETE: auth, role and own-hotel checks', async () => {
   assert.equal((await create(1, { name: 'X1' }, null)).status, 401);
   assert.equal((await create(1, { name: 'X2' }, guest)).status, 403);
-  const cross = await create(2, { name: 'X3' }); // admin of hotel 1 on hotel 2
+  const cross = await create(2, { name: 'X3' }); // admin of hotel 1 working on hotel 2
   assert.equal(cross.status, 403);
   assert.equal(cross.body.error.errorCode, 'FORBIDDEN');
 
@@ -81,7 +81,7 @@ test('name is required and duplicates are 409, case-insensitive, per hotel', asy
   assert.equal(dup.body.error.errorCode, 'AMENITY_NAME_EXISTS');
   assert.equal(dup.body.error.details[0].field, 'name');
 
-  assert.equal((await create(2, { name: 'Swimming Pool' }, adminB)).status, 201); // other hotel is fine
+  assert.equal((await create(2, { name: 'Swimming Pool' }, adminB)).status, 201); // same name in the other hotel is fine
 
   const rename = await app.request('/amenities/2', { method: 'PUT', token: adminA, body: { name: 'parking' } });
   assert.equal(rename.status, 409);
@@ -92,7 +92,7 @@ test('PUT updates only the given fields', async () => {
   assert.equal(res.status, 200);
   assert.equal(res.body.data.description, 'Valet available');
   assert.equal(res.body.data.name, 'Parking');
-  assert.equal((await app.request('/amenities/3', { method: 'PUT', token: adminA, body: { name: 'Parking' } })).status, 200); // own name is not a duplicate
+  assert.equal((await app.request('/amenities/3', { method: 'PUT', token: adminA, body: { name: 'Parking' } })).status, 200); // keeping its own name is not a duplicate
   assert.equal((await app.request('/amenities/3', { method: 'PUT', token: adminA, body: {} })).status, 422);
 });
 
@@ -104,8 +104,8 @@ test('DELETE is a soft delete, frees the name and 404s afterwards', async () => 
 
   const { pool } = await import('../src/config/db.js');
   const { rows } = await pool.query('SELECT is_active FROM amenities WHERE amenity_id = 2');
-  assert.equal(rows[0].is_active, false); // row kept
+  assert.equal(rows[0].is_active, false); // row is kept
 
   assert.equal((await app.request('/amenities/2', { method: 'DELETE', token: adminA })).status, 404);
-  assert.equal((await create(1, { name: 'Swimming Pool' })).status, 201); // name reusable
+  assert.equal((await create(1, { name: 'Swimming Pool' })).status, 201); // name can be reused
 });

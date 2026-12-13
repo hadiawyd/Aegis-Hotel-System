@@ -12,6 +12,9 @@
     "start": "node src/server.js",
     "db:reset": "node scripts/db-reset.js",
     "db:check": "node scripts/db-check.js",
+    "load:test": "node scripts/load-test.js load",
+    "limit:login": "node scripts/load-test.js login-limit",
+    "limit:api": "node scripts/load-test.js api-limit",
     "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "dependencies": {

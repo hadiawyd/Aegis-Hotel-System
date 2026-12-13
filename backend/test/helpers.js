@@ -4,17 +4,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Set before app.js loads, since the config is read at import time.
+// Set before app.js loads, the config gets read at import time.
 process.env.JWT_SECRET ??= 'test-only-jwt-secret';
-process.env.CNIC_ENCRYPTION_KEY ??= 'dev-only-cnic-key'; // must match database/seed.sql
+process.env.CNIC_ENCRYPTION_KEY ??= 'dev-only-cnic-key'; // has to match database/seed.sql
 process.env.NODE_ENV ??= 'test';
-// High limits so ordinary tests never trip them; the rate-limit test lowers these itself.
+// High limits so normal tests never trip them. The rate-limit test lowers them itself.
 process.env.RATE_LIMIT_AUTH_MAX ??= '10000';
 process.env.RATE_LIMIT_API_MAX ??= '10000';
 
 const dbDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../database');
 
-// Every seeded account shares this password (see database/seed.sql).
+// Every seeded account uses this password (see database/seed.sql).
 export const SEED_PASSWORD = 'Password1';
 export const SEED_USERS = {
   adminA: 'admin.a@aegis.pk', // Hotel 1
@@ -33,7 +33,7 @@ export async function resetDb() {
 
 /**
  * Starts the app on a random free port.
- * Returns { baseUrl, request(path, opts), close() }. Call close() in an `after` hook.
+ * Gives back { baseUrl, request(path, opts), close() }. Call close() in an `after` hook.
  */
 export async function startApp() {
   const { default: app } = await import('../src/app.js');
@@ -42,7 +42,7 @@ export async function startApp() {
   });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  // JSON in, { status, body } out. `token` is sent as x-access-token.
+  // JSON in, { status, body } out. `token` goes out as x-access-token.
   const request = async (route, { method = 'GET', body, token, headers = {} } = {}) => {
     const res = await fetch(baseUrl + route, {
       method,
@@ -68,7 +68,7 @@ export async function startApp() {
   return { baseUrl, request, close };
 }
 
-/** Logs in as a seeded user (pass a SEED_USERS email) and returns { token, user }. */
+/** Logs in as a seeded user (pass an email from SEED_USERS), returns { token, user }. */
 export async function loginAs(app, email, password = SEED_PASSWORD) {
   const { status, body } = await app.request('/auth/login', { method: 'POST', body: { email, password } });
   if (status !== 200) throw new Error(`login as ${email} failed: ${status} ${JSON.stringify(body)}`);

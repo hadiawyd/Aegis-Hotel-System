@@ -1,13 +1,13 @@
-// Bookings and payments, per the Aegis API Reference v3.0.0 (Deliverable 4, sections 1, 6
-// and 7.1) and the booking/payment transition tables in the Test Plan (Deliverable 5, 1.3).
+// Bookings and payments (API reference sections 6 and 7.1, plus the status and payment
+// transition tables in the test plan).
 //
-//   POST /bookings/quote                Guest (price breakdown before booking)
+//   POST /bookings/quote                Guest, price breakdown before booking
 //   POST /bookings                      Guest
-//   GET  /bookings                      Guest (own), Admin (own hotel, with guest object)
-//   GET  /bookings/:bookingId           Guest (own), Admin (own hotel)
-//   POST /bookings/:bookingId/cancel    Guest (own, cancellation window), Admin (own hotel, reason)
-//   PUT  /bookings/:bookingId/status    Admin (own hotel)
-//   PUT  /bookings/:bookingId/payment   Admin (own hotel)
+//   GET  /bookings                      Guest sees own, Admin sees own hotel (with guest object)
+//   GET  /bookings/:bookingId           Guest own, Admin own hotel
+//   POST /bookings/:bookingId/cancel    Guest own (cancellation window), Admin own hotel (reason needed)
+//   PUT  /bookings/:bookingId/status    Admin own hotel
+//   PUT  /bookings/:bookingId/payment   Admin own hotel
 import { Router } from 'express';
 import { pool, query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -30,8 +30,8 @@ const BOOKING_STATUSES = ['Confirmed', 'CheckedIn', 'Completed', 'NoShow', 'Canc
 const PAYMENT_STATUSES = ['Pending', 'Paid', 'Refunded'];
 const ACTIVE_STATUSES = ['Confirmed', 'CheckedIn', 'Completed'];
 
-// Legal transitions through PUT .../status. Cancellation uses POST .../cancel.
-// Completed, Cancelled and NoShow are terminal.
+// Legal moves through PUT .../status. Cancelling goes through POST .../cancel instead.
+// Completed, Cancelled and NoShow are final.
 const STATUS_TRANSITIONS = {
   Confirmed: ['CheckedIn', 'NoShow'],
   CheckedIn: ['Completed'],
@@ -53,7 +53,7 @@ const BOOKING_SELECT = `
   INNER JOIN users u ON u.user_id = b.guest_id
 `;
 
-// Booking object (API Reference section 6). The guest object is for Admin responses only.
+// Booking object (API reference section 6). The guest object only goes out in admin responses.
 function toBooking(row, { withGuest }) {
   const booking = {
     bookingId: row.booking_id,
@@ -98,8 +98,8 @@ const fetchActiveRoomForPricing = async (roomId) =>
     )
   ).rows[0] ?? null;
 
-// Admins may only touch their own hotel (403); Guests only their own bookings (404,
-// so the existence of other guests' bookings is not revealed — TC-58, TC-59).
+// Admins can only touch their own hotel (403). Guests can only see their own bookings (404,
+// so nobody learns that other guests' bookings exist, TC-58 and TC-59).
 function accessError(req, res, booking) {
   if (isAdmin(req)) {
     if (booking.hotel_id !== Number(req.user.hotel_id)) {
@@ -115,11 +115,9 @@ function accessError(req, res, booking) {
 
 const toCents = (n) => Math.round(Number(n) * 100);
 
-/**
- * Booking.calculateTotalCost() (API Reference 6.1): room charge = pricePerHour x duration,
- * service charge on the room charge, tax on (room charge + service charge).
- * Worked example: 3 h x 1500 = 4500, 5% service = 225, 16% tax = 756, total 5481.
- */
+// Total cost: room charge = pricePerHour x duration, service charge on the room charge,
+// tax on (room charge + service charge).
+// Example: 3 h x 1500 = 4500, 5% service = 225, 16% tax = 756, total 5481.
 export function calculateCost({ pricePerHour, serviceChargePercent, taxPercent, startDate, endDate }) {
   const minutes = Math.round((endDate.getTime() - startDate.getTime()) / 60000);
   const roomCents = Math.round((toCents(pricePerHour) * minutes) / 60);
@@ -134,10 +132,8 @@ export function calculateCost({ pricePerHour, serviceChargePercent, taxPercent, 
   };
 }
 
-/**
- * Validates { roomId, startTime, endTime }. Times need a UTC offset, must fall on whole
- * minutes, end must be after start (end is exclusive) and start must be in the future.
- */
+// Checks { roomId, startTime, endTime }. Times need a UTC offset and whole minutes, the end
+// must be after the start (end is exclusive) and the start must be in the future.
 function parseSlot(body) {
   const details = [];
   const roomId = parsePositiveInt(body.roomId);
@@ -160,12 +156,10 @@ function parseSlot(body) {
   return { details, roomId, startDate, endDate };
 }
 
-/**
- * Runs `decide(booking)` in a transaction with the booking row locked (FOR UPDATE), after
- * the 404 / access checks. `decide` returns { error: [code, errorCode, message, details?] }
- * or { sets, params, warnings? } for the UPDATE ($1 is the booking id). Responds with the
- * updated booking.
- */
+// Runs decide(booking) in a transaction with the booking row locked (FOR UPDATE), after the
+// 404 and access checks. decide returns { error: [code, errorCode, message, details?] } or
+// { sets, params, warnings? } for the UPDATE ($1 is the booking id). Responds with the
+// updated booking.
 async function updateLockedBooking(req, res, decide) {
   const bookingId = parsePositiveInt(req.params.bookingId);
   if (!bookingId) {
@@ -219,8 +213,8 @@ async function updateLockedBooking(req, res, decide) {
   }
 }
 
-// POST /bookings/quote — body { roomId, startTime, endTime } (API Reference 6.1).
-// Guest only. Returns the itemised calculateCost() breakdown without creating a booking.
+// POST /bookings/quote, body { roomId, startTime, endTime }. Guests only.
+// Returns the itemised cost and creates nothing.
 router.post(
   '/quote',
   requireAuth,
@@ -260,10 +254,10 @@ router.post(
   })
 );
 
-// POST /bookings — body { roomId, startTime, endTime }; optional Idempotency-Key header
-// (API Reference 6.2). Guest only. guestId comes from the token and the price is computed
-// on the server. The overlap check is the database exclusion constraint, so of two
-// simultaneous requests for the same slot exactly one succeeds; the other gets 409.
+// POST /bookings, body { roomId, startTime, endTime } and an optional Idempotency-Key header.
+// Guests only. guestId comes from the token and the price is worked out on the server.
+// The overlap check is the exclusion constraint in the database, so when two requests race
+// for the same slot exactly one wins and the other gets a 409.
 router.post(
   '/',
   requireAuth,
@@ -284,7 +278,7 @@ router.post(
     }
     if (details.length > 0) return validationError(res, details);
 
-    // A retried request with the same key returns the booking it already created.
+    // a retry with the same key gets back the booking it already made
     const replay = async () => {
       if (!idempotencyKey) return null;
       const existing = await query(
@@ -324,8 +318,8 @@ router.post(
     });
 
     try {
-      // Re-checks the room is still active under a share lock, so a booking cannot slip in
-      // while DELETE /rooms/:id is deactivating the room (that holds FOR UPDATE on it).
+      // Check the room is still active under a share lock, so a booking can't slip in while
+      // DELETE /rooms/:id is deactivating it (that holds FOR UPDATE on the room).
       const inserted = await query(
         `INSERT INTO bookings (hotel_id, room_id, guest_id, start_time, end_time, total_cost, idempotency_key)
          SELECT r.hotel_id, r.room_id, $2, $3, $4, $5, $6
@@ -350,7 +344,7 @@ router.post(
           'Room is no longer available for the selected time range.');
       }
       if (err.code === '23505' && idempotencyKey) {
-        // A concurrent request with the same key won the race.
+        // another request with the same key won the race
         const replayedAfterRace = await replay();
         if (replayedAfterRace) return replayedAfterRace;
       }
@@ -359,9 +353,9 @@ router.post(
   })
 );
 
-// GET /bookings — newest first. Guests get their own; Admins get all of their hotel's,
+// GET /bookings, newest first. Guests get their own, admins get everything for their hotel,
 // each with a guest object. Query: status, paymentStatus, from, to, roomId, guestId
-// (Admin only; ignored for Guests), page, limit (API Reference 6.3).
+// (guestId and roomId are admin only, ignored for guests), page, limit.
 router.get(
   '/',
   requireAuth,
@@ -434,7 +428,7 @@ router.get(
   })
 );
 
-// GET /bookings/:bookingId — one booking (API Reference 6.4).
+// GET /bookings/:bookingId
 router.get(
   '/:bookingId',
   requireAuth,
@@ -452,10 +446,10 @@ router.get(
   })
 );
 
-// POST /bookings/:bookingId/cancel — body { reason } (API Reference 6.5).
-// Guests: own booking, only while at least the hotel's cancellation window remains.
+// POST /bookings/:bookingId/cancel, body { reason }.
+// Guests: own booking, only while at least the hotel's cancellation window is left.
 // Admins: own hotel, any Confirmed booking, reason required.
-// Cancelling never changes payment status; a Paid booking gets a refund warning.
+// Cancelling never changes the payment status. A Paid booking gets a refund warning.
 router.post(
   '/:bookingId/cancel',
   requireAuth,
@@ -497,8 +491,8 @@ router.post(
   })
 );
 
-// PUT /bookings/:bookingId/status — body { status: CheckedIn | Completed | NoShow }
-// (API Reference 6.6). NoShow only after startTime has passed.
+// PUT /bookings/:bookingId/status, body { status: CheckedIn | Completed | NoShow }.
+// NoShow only once the start time has passed.
 router.put(
   '/:bookingId/status',
   requireAuth,
@@ -522,9 +516,9 @@ router.put(
   })
 );
 
-// PUT /bookings/:bookingId/payment — body { paymentStatus: Paid | Refunded, amount, note? }
-// (API Reference 7.1). amount must equal totalCost. Pending -> Paid on an active booking;
-// Paid -> Refunded on any booking; Refunded is terminal.
+// PUT /bookings/:bookingId/payment, body { paymentStatus: Paid | Refunded, amount, note? }.
+// amount has to equal totalCost. Pending -> Paid on an active booking, Paid -> Refunded on
+// any booking, Refunded is final.
 router.put(
   '/:bookingId/payment',
   requireAuth,

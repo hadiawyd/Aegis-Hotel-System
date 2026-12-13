@@ -1,5 +1,5 @@
-// Small in-memory rate limiter (fixed window), so we don't need a new dependency.
-// State lives in this process only: fine for one server, not shared across several.
+// Small in-memory rate limiter (fixed window) so we don't need another dependency.
+// The counts live in this process only, fine for one server but not shared between several.
 import crypto from 'node:crypto';
 import { readToken } from './auth.js';
 import { sendError } from '../utils/http.js';
@@ -9,23 +9,22 @@ const num = (name, fallback) => {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
-// Read on every request (not at import) so tests can lower the limits at runtime.
+// Read on every request instead of at import, so tests can lower the limits at runtime.
 const windowMs = () => num('RATE_LIMIT_WINDOW_MS', 60_000);
 
 const limiters = [];
 
-/**
- * @param {object} opts
- * @param {() => number} opts.max     requests allowed per window
- * @param {(req) => string} opts.key  who is being counted
- * @param {(req) => boolean} [opts.skip]
- */
+// max: requests allowed per window
+// key: who is being counted
+// skip: optional, return true to leave a request alone
 export function createRateLimiter({ max, key, skip = () => false }) {
   const hits = new Map(); // key -> { count, resetAt }
+  const counted = Symbol('rateLimitCounted');
   limiters.push(hits);
 
   const middleware = (req, res, next) => {
-    if (skip(req)) return next();
+    if (skip(req) || req[counted]) return next();
+    req[counted] = true; // the API router is mounted twice (/v1 and /), so only count a request once
 
     const now = Date.now();
     const k = key(req);
@@ -46,7 +45,7 @@ export function createRateLimiter({ max, key, skip = () => false }) {
   return middleware;
 }
 
-// Drops expired entries so the maps don't grow forever. unref() so it never keeps the process alive.
+// Clears out expired entries so the maps don't grow forever. unref() so it never keeps the process alive.
 setInterval(() => {
   const now = Date.now();
   for (const hits of limiters) {
@@ -54,18 +53,18 @@ setInterval(() => {
   }
 }, 60_000).unref();
 
-/** Clears all counters (used by tests). */
+// Wipes every counter, used by the tests.
 export const resetRateLimits = () => limiters.forEach((hits) => hits.clear());
 
 const isAuthPath = (req) => req.path === '/auth' || req.path.startsWith('/auth/');
 
-// 10 requests/min per IP on /auth/*
+// /auth/*: 10 requests a minute per IP
 export const authRateLimit = createRateLimiter({
   max: () => num('RATE_LIMIT_AUTH_MAX', 10),
   key: (req) => `ip:${req.ip}`,
 });
 
-// 120 requests/min per token (per IP when anonymous) on everything else
+// everything else: 120 a minute per token (per IP if there is no token)
 export const apiRateLimit = createRateLimiter({
   max: () => num('RATE_LIMIT_API_MAX', 120),
   key: (req) => {

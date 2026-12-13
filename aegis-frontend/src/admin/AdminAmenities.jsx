@@ -14,7 +14,7 @@ import {
   validateAmenityForm,
 } from './amenityForm';
 
-// SCRUM-58 — Admin Amenities page.
+// SCRUM-58 - Admin Amenities page.
 // API: GET /hotels/{hotelId}/amenities, POST /hotels/{hotelId}/amenities,
 //      PUT /amenities/{amenityId}, DELETE /amenities/{amenityId} (soft delete).
 // Amenities belong to the hotel, so every room in it shows the same list.
