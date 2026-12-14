@@ -46,10 +46,11 @@ const BOOKING_SELECT = `
     b.start_time, b.end_time, b.status, b.payment_status,
     b.total_cost::float8 AS total_cost, b.currency,
     b.payment_note, b.cancel_reason, b.cancelled_at, b.cancelled_by, b.created_at,
-    r.room_number, r.room_type,
+    r.room_number, r.room_type, h.name AS hotel_name,
     u.name AS guest_name, u.phone AS guest_phone
   FROM bookings b
   INNER JOIN rooms r ON r.room_id = b.room_id AND r.hotel_id = b.hotel_id
+  INNER JOIN hotels h ON h.hotel_id = b.hotel_id
   INNER JOIN users u ON u.user_id = b.guest_id
 `;
 
@@ -58,6 +59,7 @@ function toBooking(row, { withGuest }) {
   const booking = {
     bookingId: row.booking_id,
     hotelId: row.hotel_id,
+    hotelName: row.hotel_name,
     roomId: row.room_id,
     roomNumber: row.room_number,
     roomType: row.room_type,

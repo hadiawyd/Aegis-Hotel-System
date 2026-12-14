@@ -190,6 +190,7 @@ export function normalizeBooking(b) {
   return {
     bookingId: pick(b, 'bookingId', 'booking_id'),
     hotelId: pick(b, 'hotelId', 'hotel_id'),
+    hotelName: pick(b, 'hotelName', 'hotel_name') ?? '',
     roomId: pick(b, 'roomId', 'room_id'),
     roomNumber: pick(b, 'roomNumber', 'room_number') ?? '',
     roomType: pick(b, 'roomType', 'room_type') ?? '',

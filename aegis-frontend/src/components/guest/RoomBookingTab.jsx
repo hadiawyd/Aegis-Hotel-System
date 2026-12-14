@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Link } from "react-router-dom";
 import BookingModal from "./BookingModal";
 import { AmenityIcon } from "./amenityIcons";
@@ -43,11 +44,34 @@ function buildKarachiIsoRange(checkInDate, checkOutDate) {
   return { checkIn, checkOut };
 }
 
+// remember the picked dates for the session so they survive a trip to a room page and back
+const DATES_KEY = "aegis.bookingDates";
+
+function loadSavedDates() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DATES_KEY));
+    // ignore anything that's in the past or doesn't make sense
+    if (saved?.checkIn >= getTomorrowKarachiDate() && saved.checkOut >= saved.checkIn) return saved;
+  } catch {
+    // no storage or bad json, just use the defaults
+  }
+  return null;
+}
+
 export default function RoomBookingTab({ onBookingCreated }) {
-  const [checkInDate, setCheckInDate] = useState(() => getTomorrowKarachiDate());
+  const [saved] = useState(loadSavedDates);
+  const [checkInDate, setCheckInDate] = useState(() => saved?.checkIn ?? getTomorrowKarachiDate());
   const [checkOutDate, setCheckOutDate] = useState(() =>
-    addDaysToDateStr(getTomorrowKarachiDate(), 1)
+    saved?.checkOut ?? addDaysToDateStr(getTomorrowKarachiDate(), 1)
   );
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(DATES_KEY, JSON.stringify({ checkIn: checkInDate, checkOut: checkOutDate }));
+    } catch {
+      // storage is off, nothing to do
+    }
+  }, [checkInDate, checkOutDate]);
 
   // Server-side filters and sorting (Task 3)
   const [roomType, setRoomType] = useState("All");
@@ -67,6 +91,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [banner, setBanner] = useState("");
   const [showOptions, setShowOptions] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const { checkIn, checkOut } = buildKarachiIsoRange(checkInDate, checkOutDate);
 
@@ -106,6 +131,32 @@ export default function RoomBookingTab({ onBookingCreated }) {
   useEffect(() => {
     fetchAvailableRooms();
   }, [fetchAvailableRooms]);
+
+  // Coming from a room details page (?room=ID): open the booking for that room straight away.
+  const wantedRoomId = searchParams.get("room");
+  useEffect(() => {
+    if (!wantedRoomId) return;
+    let cancelled = false;
+    request(`/rooms/${wantedRoomId}`)
+      .then(({ data }) => {
+        if (!cancelled) setSelectedRoom(normalizeRoom(data));
+      })
+      .catch(() => {
+        if (!cancelled) setError("Couldn't open that room for booking. Pick one from the list.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantedRoomId]);
+
+  const closeModal = () => {
+    setSelectedRoom(null);
+    if (searchParams.has("room")) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("room");
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // The cities for the location filter come from the hotels themselves.
   useEffect(() => {
@@ -475,7 +526,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
         room={selectedRoom}
         checkIn={checkIn}
         checkOut={checkOut}
-        onClose={() => setSelectedRoom(null)}
+        onClose={closeModal}
         onSuccess={(newBooking) => {
           setBanner(
             `Reservation confirmed for ${selectedRoom.roomType} (Room ${selectedRoom.roomNumber})!`

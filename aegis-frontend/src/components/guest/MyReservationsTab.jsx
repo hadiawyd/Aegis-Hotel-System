@@ -94,6 +94,10 @@ export default function MyReservationsTab() {
     (b) => b.status !== "Confirmed" && b.status !== "CheckedIn"
   );
 
+  // Confirmed tab only shows active ones, Completed and Cancelled only show past ones
+  const showActive = statusFilter === "All" || statusFilter === "Confirmed";
+  const showPast = statusFilter !== "Confirmed";
+
   if (loading) return <p className="text-sm text-slate-500">Loading your reservations...</p>;
 
   return (
@@ -122,6 +126,7 @@ export default function MyReservationsTab() {
         ))}
       </div>
 
+      {showActive && (
       <section>
         <h3 className="mb-3 text-base font-bold text-slate-800">Active Reservations</h3>
         {activeBookings.length === 0 ? (
@@ -147,6 +152,7 @@ export default function MyReservationsTab() {
                       {b.status}
                     </span>
                   </div>
+                  {b.hotelName && <p className="mt-0.5 text-xs font-medium text-slate-600">{b.hotelName}</p>}
                   <p className="mt-1 text-xs text-slate-500">
                     {new Date(b.startTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })} →{" "}
                     {new Date(b.endTime).toLocaleString("en-PK", { timeZone: "Asia/Karachi" })}
@@ -180,7 +186,9 @@ export default function MyReservationsTab() {
           </div>
         )}
       </section>
+      )}
 
+      {showPast && (
       <section>
         <h3 className="mb-3 text-base font-bold text-slate-800">Completed &amp; Past Bookings</h3>
         {pastBookings.length === 0 ? (
@@ -198,7 +206,7 @@ export default function MyReservationsTab() {
                 >
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-slate-800">
+                      <span className="text-base font-bold text-slate-800">
                         Room {b.roomNumber || b.roomId}
                         {b.roomType ? ` (${b.roomType})` : ""}
                       </span>
@@ -214,6 +222,7 @@ export default function MyReservationsTab() {
                         {b.status}
                       </span>
                     </div>
+                    {b.hotelName && <p className="mt-0.5 text-xs font-medium text-slate-600">{b.hotelName}</p>}
                     <p className="mt-1 text-xs text-slate-500">
                       {new Date(b.startTime).toLocaleDateString("en-PK", {
                         timeZone: "Asia/Karachi",
@@ -244,6 +253,7 @@ export default function MyReservationsTab() {
           </div>
         )}
       </section>
+      )}
 
       <ReviewModal
         booking={reviewBooking}
