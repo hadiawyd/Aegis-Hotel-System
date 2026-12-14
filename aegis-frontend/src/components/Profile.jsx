@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { clearToken, getSessionUser, getToken, setSessionUser } from '../api';
 import { request } from '../lib/apiClient';
 import Alert from './ui/Alert';
+import PublicNav from './public/PublicNav';
 import { LoadingBlock, LoadingButton } from './ui/Spinner';
 import { useToast } from './ui/Toast';
 
@@ -84,7 +85,7 @@ export default function Profile() {
     try {
       await request('/auth/logout', { method: 'POST' });
     } catch {
-      // Clear local session regardless
+      // clear the local session no matter what
     }
     clearToken();
     navigate('/login', { replace: true });
@@ -194,14 +195,12 @@ export default function Profile() {
   const cnicNo = user.cnicNo ?? user.cnic;
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-6">
+    <div className="min-h-screen bg-gray-100">
+      {/* hidden while a forced password change is pending, so it can't be skipped */}
+      {!mustChangePrompt && <PublicNav />}
+      <div className="flex justify-center p-6">
       <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200 w-full max-w-lg space-y-6">
-        <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold text-blue-600">My Profile</h2>
-          <button onClick={logout} className="text-sm text-gray-500 hover:text-red-600">
-            Log out
-          </button>
-        </div>
+        <h2 className="text-2xl font-bold text-blue-600">My Profile</h2>
 
         {mustChangePrompt && (
           <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
@@ -389,6 +388,7 @@ export default function Profile() {
         >
           {user.role === 'Admin' ? 'Go to admin dashboard' : 'Search & book rooms'}
         </Link>
+      </div>
       </div>
     </div>
   );

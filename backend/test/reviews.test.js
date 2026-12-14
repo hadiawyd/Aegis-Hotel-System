@@ -82,16 +82,17 @@ test('POST: comment is optional; exactly 1000 characters is fine', async () => {
 test('GET /hotels/:id/reviews is public, paginated, newest first, with a shortened guest name', async () => {
   const res = await app.request('/hotels/1/reviews');
   assert.equal(res.status, 200);
-  assert.equal(res.body.meta.totalItems, 3); // 5030, 5042 and 5038; 5077 is hotel 2
-  assert.deepEqual(res.body.data.map((r) => r.rating), [4, 3, 5]);
+  // 5030, 5042 and 5038 from this test, then the three seeded ones (5106, 5105, 5104). 5077 is hotel 2.
+  assert.equal(res.body.meta.totalItems, 6);
+  assert.deepEqual(res.body.data.map((r) => r.rating), [4, 3, 5, 3, 4, 5]);
   const [first] = res.body.data;
   assert.deepEqual(Object.keys(first).sort(), ['comment', 'createdAt', 'guestName', 'rating', 'reviewId']);
-  assert.deepEqual(res.body.data.map((r) => r.guestName), ['Ayesha K.', 'Bilal A.', 'Bilal A.']);
+  assert.deepEqual(res.body.data.map((r) => r.guestName), ['Ayesha K.', 'Bilal A.', 'Bilal A.', 'Ayesha K.', 'Usman T.', 'Sara M.']);
 
   const paged = await app.request('/hotels/1/reviews?page=2&limit=1');
   assert.deepEqual(paged.body.data.map((r) => r.rating), [3]);
   assert.equal(paged.body.meta.isMore, true);
-  assert.equal((await app.request('/hotels/2/reviews')).body.meta.totalItems, 1);
+  assert.equal((await app.request('/hotels/2/reviews')).body.meta.totalItems, 3); // 5077 plus seeded 5202 and 5203
   assert.equal((await app.request('/hotels/999/reviews')).status, 404);
   assert.equal((await app.request('/hotels/1/reviews?limit=101')).status, 422);
 });
@@ -99,19 +100,19 @@ test('GET /hotels/:id/reviews is public, paginated, newest first, with a shorten
 test('GET /reviews: Admin sees only their own hotel, with bookingId', async () => {
   const a = await app.request('/reviews', { token: adminA });
   assert.equal(a.status, 200);
-  assert.deepEqual(a.body.data.map((r) => r.bookingId).sort(), [5030, 5038, 5042]);
+  assert.deepEqual(a.body.data.map((r) => r.bookingId).sort(), [5030, 5038, 5042, 5104, 5105, 5106]);
   assert.ok(a.body.data.every((r) => typeof r.reviewId === 'number' && r.guestName));
 
   const b = await app.request('/reviews', { token: adminB });
-  assert.deepEqual(b.body.data.map((r) => r.bookingId), [5077]);
+  assert.deepEqual(b.body.data.map((r) => r.bookingId), [5077, 5202, 5203]);
 });
 
 test('GET /reviews: ?rating= filter and its validation', async () => {
   const five = await app.request('/reviews?rating=5', { token: adminA });
-  assert.deepEqual(five.body.data.map((r) => r.bookingId), [5030]);
-  assert.equal(five.body.meta.totalItems, 1);
+  assert.deepEqual(five.body.data.map((r) => r.bookingId), [5030, 5104]);
+  assert.equal(five.body.meta.totalItems, 2);
   assert.equal((await app.request('/reviews?rating=1', { token: adminA })).body.data.length, 0);
-  assert.equal((await app.request('/reviews?rating=', { token: adminA })).body.data.length, 3); // empty = no filter
+  assert.equal((await app.request('/reviews?rating=', { token: adminA })).body.data.length, 6); // empty means no filter
   for (const rating of ['0', '6', 'abc', '2.5']) {
     assert.equal((await app.request(`/reviews?rating=${rating}`, { token: adminA })).status, 422, rating);
   }

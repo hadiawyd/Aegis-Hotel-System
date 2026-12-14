@@ -1,4 +1,4 @@
-// Pure helpers for the Hotel Settings form (SCRUM-78), kept apart so they can be unit-tested.
+// Pure helpers for the Hotel Settings form (SCRUM-78), kept separate so they're easy to unit test.
 
 const TEXT_FIELDS = ['name', 'description', 'contactNumber', 'policies'];
 const NUMBER_FIELDS = ['cancellationWindowHours', 'serviceChargePercent', 'taxPercent'];

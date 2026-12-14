@@ -7,9 +7,9 @@ import { LoadingBlock, LoadingButton } from '../components/ui/Spinner';
 import { useToast } from '../components/ui/Toast';
 import Pagination from './Pagination';
 
-// SCRUM-53 — Admin Reservations tab & override controls (story "Admin Reservations Management").
+// SCRUM-53 - Admin Reservations tab and override controls.
 // API: GET /bookings, PUT /bookings/{id}/status, POST /bookings/{id}/cancel,
-//      PUT /bookings/{id}/payment, GET /rooms?hotelId (room filter)
+//      PUT /bookings/{id}/payment, GET /rooms?hotelId (for the room filter)
 
 const STATUSES = ['Confirmed', 'CheckedIn', 'Completed', 'NoShow', 'Cancelled'];
 const PAYMENT_STATUSES = ['Pending', 'Paid', 'Refunded'];
@@ -43,7 +43,7 @@ function formatSlot(start, end) {
   return `${day}, ${t(s)}–${t(e)}`;
 }
 
-// Which override controls a booking offers (Test Plan 1.3 transition tables).
+// Which override controls a booking gets (Test Plan 1.3 transition tables).
 function actionsFor(b) {
   const started = new Date(b.startTime) <= new Date();
   const list = [];
@@ -100,7 +100,7 @@ export default function AdminBookings() {
   const [note, setNote] = useState('');
   const [dialogErrors, setDialogErrors] = useState({});
 
-  // Room list for the filter dropdown (best effort; failure is not fatal).
+  // Rooms for the filter dropdown. Best effort, it's fine if this fails.
   useEffect(() => {
     request('/rooms', { query: { hotelId: admin.hotelId, limit: 100 } })
       .then(({ data }) => setRooms((data ?? []).map(normalizeRoom)))
@@ -117,7 +117,7 @@ export default function AdminBookings() {
           paymentStatus: applied.paymentStatus,
           roomId: applied.roomId,
           from: applied.from ? dayStartIso(applied.from) : undefined,
-          // "to" is exclusive in the API; add a day so the chosen date is included.
+          // the API's "to" is exclusive, so add a day to include the chosen date
           to: applied.to ? dayStartIso(applied.to, 1) : undefined,
           page,
           limit: PAGE_SIZE,
@@ -167,9 +167,9 @@ export default function AdminBookings() {
     }
   }
 
-  // Put the updated booking into the table without refetching everything.
-  // Responses may be partial (cancel returns only id + statuses), so only the
-  // status fields are taken from them; everything else stays as it was.
+  // Drop the updated booking into the table without refetching everything.
+  // Responses can be partial (cancel only returns id + statuses), so we only take the
+  // status fields from them and leave the rest as it was.
   function replaceRow(updated, fallback) {
     const n = updated && (updated.bookingId ?? updated.booking_id) != null ? normalizeBooking(updated) : null;
     setBookings((list) =>
@@ -223,13 +223,13 @@ export default function AdminBookings() {
       }
       for (const w of res.warnings ?? []) toast.warning(typeof w === 'string' ? w : w.message ?? String(w));
       setDialog(null);
-      // A filtered list may no longer include the row; refresh quietly.
+      // a filtered list might not include the row anymore, so refresh quietly
       if (applied.status || applied.paymentStatus) load();
     } catch (err) {
       if (Object.keys(err.fieldErrors).length) setDialogErrors(err.fieldErrors);
       else setDialogErrors({ _form: err.message });
       toast.error(err.message);
-      // Conflicts mean our copy is stale (e.g. someone else changed it).
+      // a conflict means our copy is stale (someone else changed it)
       if (err.status === 409) load();
     } finally {
       setBusy(false);

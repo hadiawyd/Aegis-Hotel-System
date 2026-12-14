@@ -11,6 +11,10 @@ export default function MyReservationsTab() {
   const [cancellingId, setCancellingId] = useState(null);
   const [reviewBooking, setReviewBooking] = useState(null);
   const [reviewedIds, setReviewedIds] = useState(() => new Set());
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [loadedAt, setLoadedAt] = useState(0); // ms timestamp of the last load, for the window check
+  // hotelId -> cancellationWindowHours, so Cancel can be disabled inside the window
+  const [windows, setWindows] = useState({});
 
   const fetchMyBookings = useCallback(async () => {
     setLoading(true);
@@ -19,6 +23,7 @@ export default function MyReservationsTab() {
       const { data } = await request("/bookings");
       const list = Array.isArray(data) ? data : data?.bookings ?? [];
       setBookings(list.map(normalizeBooking));
+      setLoadedAt(Date.now());
     } catch (err) {
       setError(err.message || "Failed to load reservations.");
     } finally {
@@ -29,6 +34,35 @@ export default function MyReservationsTab() {
   useEffect(() => {
     fetchMyBookings();
   }, [fetchMyBookings]);
+
+  // Look up each hotel's cancellation window once, for the hotels behind the guest's confirmed bookings.
+  useEffect(() => {
+    const ids = [...new Set(bookings.filter((b) => b.status === "Confirmed").map((b) => b.hotelId))]
+      .filter((id) => id && windows[id] === undefined);
+    if (ids.length === 0) return;
+    let cancelled = false;
+    Promise.all(
+      ids.map((id) =>
+        request(`/hotels/${id}`)
+          .then(({ data }) => [id, Number(data?.cancellationWindowHours ?? data?.cancellation_window_hours)])
+          .catch(() => [id, null])
+      )
+    ).then((pairs) => {
+      if (cancelled) return;
+      setWindows((prev) => ({ ...prev, ...Object.fromEntries(pairs.filter(([, h]) => Number.isFinite(h))) }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [bookings, windows]);
+
+  // Guests can only cancel while at least the hotel's window is left before the start time.
+  // If we don't know the window we let the click through and the server decides.
+  const insideWindow = (b) => {
+    const hours = windows[b.hotelId];
+    if (!Number.isFinite(hours)) return false;
+    return new Date(b.startTime).getTime() - loadedAt < hours * 3600 * 1000;
+  };
 
   const handleCancel = async (bookingId) => {
     if (!window.confirm("Are you sure you want to cancel this reservation?")) return;
@@ -51,10 +85,12 @@ export default function MyReservationsTab() {
     }
   };
 
-  const activeBookings = bookings.filter(
+  const visibleBookings =
+    statusFilter === "All" ? bookings : bookings.filter((b) => b.status === statusFilter);
+  const activeBookings = visibleBookings.filter(
     (b) => b.status === "Confirmed" || b.status === "CheckedIn"
   );
-  const pastBookings = bookings.filter(
+  const pastBookings = visibleBookings.filter(
     (b) => b.status !== "Confirmed" && b.status !== "CheckedIn"
   );
 
@@ -68,11 +104,31 @@ export default function MyReservationsTab() {
         </div>
       )}
 
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+        {["All", "Confirmed", "Completed", "Cancelled"].map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatusFilter(s)}
+            aria-pressed={statusFilter === s}
+            className={`rounded-full border px-3.5 py-1 text-xs font-semibold ${
+              statusFilter === s
+                ? "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+
       <section>
         <h3 className="mb-3 text-base font-bold text-slate-800">Active Reservations</h3>
         {activeBookings.length === 0 ? (
           <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">
-            You have no active reservations.
+            {statusFilter === "All"
+              ? "You have no active reservations."
+              : `No ${statusFilter.toLowerCase()} reservations in this section.`}
           </p>
         ) : (
           <div className="space-y-3">
@@ -103,13 +159,21 @@ export default function MyReservationsTab() {
                 </div>
 
                 {b.status === "Confirmed" && (
-                  <button
-                    onClick={() => handleCancel(b.bookingId)}
-                    disabled={cancellingId === b.bookingId}
-                    className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                  >
-                    {cancellingId === b.bookingId ? "Cancelling..." : "Cancel Booking"}
-                  </button>
+                  <div className="text-right">
+                    <button
+                      onClick={() => handleCancel(b.bookingId)}
+                      disabled={cancellingId === b.bookingId || insideWindow(b)}
+                      className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {cancellingId === b.bookingId ? "Cancelling..." : "Cancel Booking"}
+                    </button>
+                    {insideWindow(b) && (
+                      <p className="mt-1 max-w-[16rem] text-xs text-slate-500">
+                        Online cancellation closes {windows[b.hotelId]} hours before the start time.
+                        Please contact the hotel.
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             ))}

@@ -7,7 +7,7 @@ for (const name of ['JWT_SECRET', 'CNIC_ENCRYPTION_KEY']) {
   }
 }
 
-// Imported after the env check so a missing variable fails fast and clearly.
+// imported after the env check, so a missing variable fails fast with a clear message
 const { default: app } = await import('./app.js');
 
 const port = Number(process.env.PORT) || 3000;

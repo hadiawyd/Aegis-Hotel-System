@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { request, normalizeRoom, formatPKR } from '../../lib/apiClient';
+import { request } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import { getSessionUser } from '../../api';
 
 export default function HotelDetailsPage() {
   const { hotelId } = useParams();
   const [hotel, setHotel] = useState(null);
-  const [rooms, setRooms] = useState([]);
   const [reviewsData, setReviewsData] = useState({ averageRating: null, totalReviews: 0, reviews: [] });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -19,9 +19,8 @@ export default function HotelDetailsPage() {
     Promise.all([
       request(`/hotels/${hotelId}`),
       request(`/hotels/${hotelId}/reviews`).catch(() => ({ data: [] })),
-      request('/rooms', { query: { hotelId, limit: 50 } }).catch(() => ({ data: [] })),
     ])
-      .then(([hotelRes, reviewsRes, roomsRes]) => {
+      .then(([hotelRes, reviewsRes]) => {
         if (cancelled) return;
         setHotel(hotelRes.data);
 
@@ -39,8 +38,6 @@ export default function HotelDetailsPage() {
           reviews: revList,
         });
 
-        const roomList = Array.isArray(roomsRes.data) ? roomsRes.data : roomsRes.data?.rooms ?? [];
-        setRooms(roomList.map(normalizeRoom));
       })
       .catch((err) => {
         if (!cancelled) setError(err.message || 'Unable to load hotel details.');
@@ -54,7 +51,6 @@ export default function HotelDetailsPage() {
     };
   }, [hotelId]);
 
-  const amenities = hotel?.amenities ?? [];
   const cancelWindow = hotel?.cancellationWindowHours ?? hotel?.cancellation_window_hours;
 
   return (
@@ -86,12 +82,14 @@ export default function HotelDetailsPage() {
                       {hotel.phone ? ` · ${hotel.phone}` : ''}
                     </p>
                   </div>
-                  <Link
-                    to="/dashboard"
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    Book a Room
-                  </Link>
+                  {getSessionUser()?.role !== 'Admin' && (
+                    <Link
+                      to="/dashboard"
+                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                    >
+                      Book a Room
+                    </Link>
+                  )}
                 </div>
 
                 {hotel.description && (
@@ -121,82 +119,6 @@ export default function HotelDetailsPage() {
                   </div>
                 </div>
               </section>
-
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-lg font-bold text-slate-900">Amenities</h2>
-                {amenities.length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">No amenities listed.</p>
-                ) : (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-                    {amenities.map((a, idx) => {
-                      const iconUrl = a.iconUrl ?? a.icon_url;
-                      return (
-                        <div
-                          key={a.amenityId ?? a.amenity_id ?? idx}
-                          className="flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
-                        >
-                          {iconUrl ? (
-                            <img
-                              src={iconUrl}
-                              alt={a.name}
-                              className="h-6 w-6 shrink-0 rounded object-contain"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                              ✓
-                            </span>
-                          )}
-                          <div>
-                            <p className="text-sm font-semibold text-slate-800">{a.name}</p>
-                            {a.description && (
-                              <p className="text-xs text-slate-500">{a.description}</p>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-
-              {rooms.length > 0 && (
-                <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-                  <h2 className="text-lg font-bold text-slate-900">Rooms</h2>
-                  <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {rooms.map((r) => (
-                      <div
-                        key={r.roomId}
-                        className="flex flex-col justify-between rounded-lg border border-slate-200 p-4"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-blue-700">
-                              Room {r.roomNumber}
-                            </span>
-                            <span className="text-xs text-slate-500">Capacity: {r.capacity}</span>
-                          </div>
-                          <h3 className="mt-1 font-bold text-slate-800">{r.roomType}</h3>
-                          <p className="mt-1 text-xs text-slate-600">{r.description}</p>
-                        </div>
-                        <div className="mt-4 flex items-center justify-between border-t pt-3">
-                          <span className="text-sm font-bold text-slate-900">
-                            {formatPKR(r.pricePerHour)}/hr
-                          </span>
-                          <Link
-                            to={`/rooms/${r.roomId}`}
-                            className="text-xs font-semibold text-blue-600 hover:underline"
-                          >
-                            View Room Details →
-                          </Link>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              )}
 
               <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="flex items-center justify-between">

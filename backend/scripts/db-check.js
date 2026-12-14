@@ -1,4 +1,4 @@
-// Sanity-checks the database. Usage: npm run db:check (run db:reset again afterwards)
+// Sanity checks for the database. Usage: npm run db:check (run db:reset again afterwards)
 import { pool } from '../src/config/db.js';
 
 let failed = 0;
@@ -15,11 +15,11 @@ const book = (room, guest, s, e) => pool.query(
   `INSERT INTO bookings (hotel_id, room_id, guest_id, start_time, end_time, total_cost)
    VALUES (1, $1, $2, $3, $4, 5481.00) RETURNING booking_id`, [room, guest, s, e]);
 
-await check('seed loaded (2 hotels, 4 users, 8 rooms incl. 1 inactive, 5 bookings)', async () => {
+await check('seed loaded (2 hotels, 6 users, 8 rooms incl. 1 inactive, 25 bookings)', async () => {
   const r = await pool.query(`SELECT (SELECT count(*) FROM hotels) h, (SELECT count(*) FROM users) u,
     (SELECT count(*) FROM rooms) r, (SELECT count(*) FROM rooms WHERE NOT is_active) ri, (SELECT count(*) FROM bookings) b`);
   const x = r.rows[0];
-  if (x.h != 2 || x.u != 4 || x.r != 8 || x.ri != 1 || x.b != 5) throw new Error(JSON.stringify(x));
+  if (x.h != 2 || x.u != 6 || x.r != 8 || x.ri != 1 || x.b != 25) throw new Error(JSON.stringify(x));
 });
 
 await check('seed matches the test plan fixtures (TC-30, TC-41, TC-57, TC-58, TC-59)', async () => {
@@ -27,7 +27,7 @@ await check('seed matches the test plan fixtures (TC-30, TC-41, TC-57, TC-58, TC
   const c = await q(`SELECT
     count(*) FILTER (WHERE guest_id = 101) ga, count(*) FILTER (WHERE guest_id = 102) gb,
     count(*) FILTER (WHERE hotel_id = 1)   ha, count(*) FILTER (WHERE hotel_id = 2)   hb FROM bookings`);
-  if (c.ga != 2 || c.gb != 3 || c.ha != 3 || c.hb != 2) throw new Error(`counts ${JSON.stringify(c)}`);
+  if (c.ga != 6 || c.gb != 7 || c.ha != 16 || c.hb != 9) throw new Error(`counts ${JSON.stringify(c)}`);
   const b5042 = await q(`SELECT guest_id, room_id, total_cost::text FROM bookings WHERE booking_id = 5042`);
   if (b5042?.guest_id !== 102 || b5042.room_id !== 405 || b5042.total_cost !== '5481.00') throw new Error(`5042 ${JSON.stringify(b5042)}`);
   const free406 = await q(`SELECT count(*) n FROM bookings WHERE room_id = 406`);

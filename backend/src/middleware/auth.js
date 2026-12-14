@@ -6,10 +6,8 @@ import { sendError } from '../utils/http.js';
 export const hashToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 
-/**
- * Reads the JWT from `x-access-token` (the header documented in API Reference 1) or from
- * `Authorization: Bearer <jwt>`. Returns null when neither is present.
- */
+// Reads the JWT from x-access-token (what the API reference documents) or from
+// "Authorization: Bearer <jwt>". Returns null if neither is there.
 export const readToken = (req) => {
   const apiKey = req.get('x-access-token');
   if (typeof apiKey === 'string' && apiKey.trim()) return apiKey.trim();
@@ -18,10 +16,8 @@ export const readToken = (req) => {
   return scheme === 'Bearer' && token ? token : null;
 };
 
-/**
- * Requires a valid JWT in `x-access-token` or `Authorization: Bearer`.
- * Also rejects tokens that were revoked (stored in token_denylist).
- */
+// Needs a valid JWT in x-access-token or Authorization: Bearer.
+// Also turns away tokens that were revoked on logout (token_denylist).
 export const requireAuth = async (req, res, next) => {
   try {
     const token = readToken(req);
@@ -51,10 +47,8 @@ export const requireAuth = async (req, res, next) => {
   }
 };
 
-/**
- * Must run after requireAuth. Rejects any caller whose token role is not Admin
- * with 403 FORBIDDEN (API Reference 1.3). Admins are always tied to one hotel.
- */
+// Run after requireAuth. Anyone whose role is not Admin gets a 403. Admins are always
+// tied to one hotel.
 export const requireAdmin = (req, res, next) => {
   const forbidden = (message) =>
     res.status(403).json({ error: { code: 403, errorCode: 'FORBIDDEN', message, details: [] } });

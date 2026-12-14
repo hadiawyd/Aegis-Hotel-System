@@ -1,12 +1,12 @@
-// Hotels, per the Aegis API Reference v3.0.0.
+// Hotels (API reference section 4).
 //
-//   GET /hotels             Public. Active hotels, paginated.
-//   GET /hotels/:hotelId    Public. One hotel.
-//   PUT /hotels/:hotelId    Admin (own hotel). Update details, policies and charges.
-//   (+ /hotels/:hotelId/amenities, see amenities.js)
+//   GET /hotels             public, active hotels, paginated
+//   GET /hotels/:hotelId    public
+//   PUT /hotels/:hotelId    admin, own hotel: details, policies and charges
+//   (/hotels/:hotelId/amenities and /reviews live in amenities.js and reviews.js)
 //
-// Bookings store their own totalCost when they are made, so changing the charges
-// here only affects bookings created afterwards.
+// Bookings keep the totalCost they were made with, so changing the charges
+// only affects bookings made afterwards.
 import { Router } from 'express';
 import { query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
@@ -48,7 +48,7 @@ router.get(
     const { page, limit, offset } = parsePagination(req.query, details);
     if (details.length > 0) return validationError(res, details);
 
-    // Optional ?location=, a case-insensitive "contains" match on the city or area.
+    // optional ?location=, a case-insensitive "contains" match on the city or area
     const location = typeof req.query.location === 'string' ? req.query.location.trim() : '';
     const where = location
       ? 'is_active = TRUE AND strpos(lower(location), lower($1)) > 0'
@@ -91,7 +91,7 @@ const isNumberBetween = (v, lo, hi) =>
   (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) &&
   Number.isFinite(Number(v)) && Number(v) >= lo && Number(v) <= hi;
 
-// Maps body keys to columns, with a validator per key. Unknown keys are ignored.
+// body key -> column, with a check for each. Unknown keys are ignored.
 const FIELDS = {
   name: {
     column: 'name',

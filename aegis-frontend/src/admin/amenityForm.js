@@ -1,6 +1,6 @@
-// Pure helpers for the Amenities page (SCRUM-58), kept apart so they can be unit-tested.
+// Pure helpers for the Amenities page (SCRUM-58), kept separate so they're easy to unit test.
 
-/** Every icon must live here (API Reference §4; also a CHECK constraint on amenities.icon_url). */
+/** Every icon has to be in here (API Reference section 4, also a CHECK constraint on amenities.icon_url). */
 export const ICON_PREFIX = 'https://api.aegis.pk/assets/icons/';
 
 export const EMPTY_AMENITY = { name: '', description: '', iconUrl: '' };
@@ -19,8 +19,8 @@ export function normalizeAmenity(a) {
 }
 
 /**
- * Client-side checks that mirror the API, so most mistakes are caught before a request.
- * `existing` is the hotel's current list; `selfId` is the amenity being edited, if any.
+ * Client-side checks that mirror the API, so most mistakes get caught before a request goes out.
+ * `existing` is the hotel's current list, `selfId` is the amenity being edited (if any).
  */
 export function validateAmenityForm(form, existing = [], selfId = null) {
   const errors = {};
@@ -46,7 +46,7 @@ export function amenityPayload(form) {
   };
 }
 
-/** For PUT: only the fields that changed (the API accepts any subset). */
+/** For PUT: just the fields that changed (the API takes any subset). */
 export function changedAmenityFields(form, original) {
   const next = amenityPayload(form);
   const prev = amenityPayload(original);

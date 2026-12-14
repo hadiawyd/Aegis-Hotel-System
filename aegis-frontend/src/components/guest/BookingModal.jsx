@@ -7,7 +7,7 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState("");
 
-  // Stable Idempotency-Key per modal open so double-clicks cannot book twice
+  // One Idempotency-Key per modal open so a double-click can't book twice
   const [idempotencyKey] = useState(() =>
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
@@ -86,7 +86,12 @@ export default function BookingModal({ room, checkIn, checkOut, onClose, onSucce
       onSuccess(data);
       onClose();
     } catch (err) {
-      setError(err.message || "Failed to confirm reservation.");
+      // Someone else grabbed the slot between the search and the confirm click (409 ROOM_UNAVAILABLE).
+      setError(
+        err.code === "ROOM_UNAVAILABLE"
+          ? "Room is no longer available for the selected time range. Please choose another time."
+          : err.message || "Failed to confirm reservation."
+      );
     } finally {
       setLoading(false);
     }

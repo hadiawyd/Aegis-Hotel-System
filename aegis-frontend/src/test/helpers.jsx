@@ -25,7 +25,7 @@ export function renderAdminPage(page, { admin = ADMIN } = {}) {
   );
 }
 
-/** Builds the error that lib/apiClient throws for a non-2xx response. */
+/** Builds the error lib/apiClient throws for a non-2xx response. */
 export function apiError(status, code, message, fieldErrors = {}) {
   return new ApiError({ status, code, message, fieldErrors });
 }

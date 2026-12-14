@@ -4,10 +4,10 @@ import Alert from '../components/ui/Alert';
 import { LoadingBlock } from '../components/ui/Spinner';
 import Pagination from './Pagination';
 
-// SCRUM-79 — Admin Reviews page (story SCRUM-24 "Admin Review Dashboard").
-// API: GET /reviews?page&limit[&rating] — Admin only; the server limits it to the Admin's own hotel.
+// SCRUM-79 - Admin Reviews page (story SCRUM-24 "Admin Review Dashboard").
+// API: GET /reviews?page&limit[&rating] - Admin only, the server limits it to the Admin's own hotel.
 // The rating filter needs `rating` support on GET /reviews (SCRUM-71). Without it the server
-// ignores the parameter, so the page says so when a filtered result contains other ratings.
+// ignores the param, so the page says so when a filtered result has other ratings in it.
 
 const PAGE_SIZE = 10;
 const RATINGS = [5, 4, 3, 2, 1];

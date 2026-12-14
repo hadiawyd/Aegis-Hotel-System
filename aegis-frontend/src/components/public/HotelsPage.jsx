@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { request, formatPKR } from '../../lib/apiClient';
-import { getToken } from '../../api';
+import { getSessionUser, getToken } from '../../api';
 import PublicNav from './PublicNav';
+import Hero from '../ui/Hero';
+import { AmenityIcon } from '../guest/amenityIcons';
+import RoomImage from '../ui/RoomImage';
 
 const ROOM_TYPE_ORDER = ['Single', 'Double', 'Suite'];
 
@@ -11,6 +14,7 @@ export default function HotelsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const token = getToken();
+  const isAdmin = getSessionUser()?.role === 'Admin';
 
   useEffect(() => {
     let cancelled = false;
@@ -25,9 +29,11 @@ export default function HotelsPage() {
         const enriched = await Promise.all(
           baseList.map(async (h) => {
             const id = h.hotelId ?? h.hotel_id;
-            const [detailRes, roomsRes] = await Promise.allSettled([
+            const [detailRes, roomsRes, amenitiesRes] = await Promise.allSettled([
               request(`/hotels/${id}`),
               request('/rooms', { query: { hotelId: id, limit: 100 } }),
+              // GET /hotels/:id doesn't include amenities, they have their own endpoint
+              request(`/hotels/${id}/amenities`, { query: { limit: 100 } }),
             ]);
 
             const detail =
@@ -41,10 +47,15 @@ export default function HotelsPage() {
                   : roomsRes.value.data?.rooms ?? []
                 : [];
 
+            const amenityList =
+              amenitiesRes.status === 'fulfilled' && Array.isArray(amenitiesRes.value.data)
+                ? amenitiesRes.value.data
+                : detail.amenities ?? h.amenities ?? [];
+
             return {
               ...h,
               ...detail,
-              amenities: detail.amenities ?? h.amenities ?? [],
+              amenities: amenityList,
               rooms: roomList,
             };
           })
@@ -68,15 +79,13 @@ export default function HotelsPage() {
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <PublicNav />
 
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-slate-900">Hotels, Room Categories &amp; Amenities</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Browse all hotels, compare Single, Double, and Suite room types, and explore included amenities without logging in.
-          </p>
-        </div>
+      <Hero
+        title="Our Hotels"
+        subtitle="See what each hotel offers and the rooms you can book. No account needed to look around."
+      />
 
-        {loading && <p className="text-sm text-slate-500">Loading hotels, rooms, and amenities...</p>}
+      <main className="mx-auto max-w-6xl px-4 py-8">
+        {loading && <p className="text-sm text-slate-500">Loading hotels...</p>}
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -134,12 +143,14 @@ export default function HotelsPage() {
                     >
                       Policies &amp; Reviews →
                     </Link>
-                    <Link
-                      to={token ? '/dashboard' : '/login'}
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-                    >
-                      Book Now
-                    </Link>
+                    {!isAdmin && (
+                      <Link
+                        to={token ? '/dashboard' : '/login'}
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                      >
+                        Book Now
+                      </Link>
+                    )}
                   </div>
                 </div>
 
@@ -158,8 +169,16 @@ export default function HotelsPage() {
                         return (
                           <div
                             key={roomId}
-                            className="flex flex-col justify-between rounded-lg border border-slate-200 bg-slate-50 p-3.5"
+                            className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                           >
+                            <RoomImage
+                              imageUrl={r.imageUrl ?? r.image_url}
+                              count={r.images?.length}
+                              roomType={r.roomType}
+                              alt={`${r.roomType} room ${r.roomNumber}`}
+                              className="h-32 w-full"
+                            />
+                            <div className="flex flex-1 flex-col justify-between p-3.5">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800">
@@ -182,6 +201,28 @@ export default function HotelsPage() {
                                   {r.description}
                                 </p>
                               )}
+                              {(r.amenities ?? []).length > 0 && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Amenities">
+                                  {(r.amenities ?? []).slice(0, 6).map((a, i) => (
+                                    <span
+                                      key={a.amenityId ?? a.amenity_id ?? i}
+                                      title={a.name}
+                                      aria-label={a.name}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-blue-600 ring-1 ring-slate-200"
+                                    >
+                                      <AmenityIcon
+                                        name={a.name}
+                                        iconUrl={a.iconUrl ?? a.icon_url}
+                                        className="h-4 w-4"
+                                        letter
+                                      />
+                                    </span>
+                                  ))}
+                                  {(r.amenities ?? []).length > 6 && (
+                                    <span className="text-xs text-slate-500">+{(r.amenities ?? []).length - 6}</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <Link
@@ -190,6 +231,7 @@ export default function HotelsPage() {
                             >
                               View Room &amp; Availability →
                             </Link>
+                            </div>
                           </div>
                         );
                       })}
@@ -212,11 +254,9 @@ export default function HotelsPage() {
                           key={a.amenityId ?? a.amenity_id ?? idx}
                           className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
                         >
-                          {a.iconUrl ? (
-                            <img src={a.iconUrl} alt="" className="mt-0.5 h-4 w-4 shrink-0 object-contain" />
-                          ) : (
-                            <span className="mt-0.5 text-emerald-600">✓</span>
-                          )}
+                          <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-blue-600">
+                            <AmenityIcon name={a.name} iconUrl={a.iconUrl ?? a.icon_url} className="h-4 w-4" />
+                          </span>
                           <div>
                             <p className="font-semibold text-slate-800">{a.name}</p>
                             {a.description && (

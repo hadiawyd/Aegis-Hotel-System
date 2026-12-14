@@ -15,7 +15,7 @@ export const clearToken = () => {
 };
 
 // Session user: { userId, role, hotelId, name }. Saved at login so admin
-// screens know which hotel they manage without an extra request.
+// screens know which hotel they manage without another request.
 export const getSessionUser = () => {
   try {
     return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null');

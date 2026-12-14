@@ -1,12 +1,12 @@
 -- Aegis Hotel Management System - PostgreSQL schema (Team H.A.R.B.), API contract v3.0.0
 -- Tables, types and column-level rules. Cross-row integrity (double-booking exclusion,
--- uniqueness) and all indexes live in constraints.sql, applied right after this file.
+-- uniqueness) and all indexes live in constraints.sql, which runs right after this file.
 -- Apply order: schema.sql -> constraints.sql -> seed.sql   (npm run db:reset)
 
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
-DROP TABLE IF EXISTS reviews, bookings, amenities, rooms, token_denylist, users, hotels CASCADE;
+DROP TABLE IF EXISTS reviews, bookings, room_amenities, amenities, rooms, token_denylist, users, hotels CASCADE;
 DROP TYPE  IF EXISTS user_role, booking_status, payment_status, room_type CASCADE;
 
 CREATE TYPE user_role      AS ENUM ('Guest', 'Admin');
@@ -63,6 +63,7 @@ CREATE TABLE rooms (
     price_per_hour  NUMERIC(10,2) NOT NULL CHECK (price_per_hour > 0),
     capacity        INTEGER       NOT NULL CHECK (capacity >= 1),
     description     TEXT,
+    image_urls      TEXT[]        NOT NULL DEFAULT '{}' CHECK (cardinality(image_urls) <= 8), -- first one is the cover
     is_active       BOOLEAN       NOT NULL DEFAULT TRUE,
     created_at      TIMESTAMPTZ   NOT NULL DEFAULT now(),
     UNIQUE (room_id, hotel_id)
@@ -97,6 +98,13 @@ CREATE TABLE bookings (
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     FOREIGN KEY (room_id, hotel_id) REFERENCES rooms (room_id, hotel_id)
     -- Time-order, double-booking (overlap) and cancellation rules: see constraints.sql.
+);
+
+-- Which of the hotel's amenities each room offers, so cheaper rooms can have fewer.
+CREATE TABLE room_amenities (
+    room_id     INTEGER NOT NULL REFERENCES rooms(room_id)         ON DELETE CASCADE,
+    amenity_id  INTEGER NOT NULL REFERENCES amenities(amenity_id)  ON DELETE CASCADE,
+    PRIMARY KEY (room_id, amenity_id)
 );
 
 CREATE TABLE reviews (

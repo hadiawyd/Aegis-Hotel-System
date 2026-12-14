@@ -1,16 +1,16 @@
-// Shared request/response helpers following the Aegis API Reference v3.0.0
-// (Deliverable 4, sections 1.1 Response Shapes and 1.2 Pagination).
+// Shared request/response helpers for the API reference: response shapes (1.1)
+// and pagination (1.2).
 
-/** Error envelope: { error: { code, errorCode, message, details } } */
+// Error envelope: { error: { code, errorCode, message, details } }
 export function sendError(res, code, errorCode, message, details = []) {
   return res.status(code).json({ error: { code, errorCode, message, details } });
 }
 
-/** Success envelope: { data, warnings } */
+// Success envelope: { data, warnings }
 export const sendData = (res, data, status = 200) =>
   res.status(status).json({ data, warnings: [] });
 
-/** 422 with field-level details: [{ field, issue }] */
+// 422 with a detail per field: [{ field, issue }]
 export const validationError = (res, details) =>
   sendError(res, 422, 'VALIDATION_ERROR', 'Validation failed.', details);
 
@@ -25,35 +25,31 @@ export function parsePositiveInt(value) {
   return null;
 }
 
-/** Non-negative decimal from a number or numeric string, else null. */
+// Non-negative decimal from a number or numeric string, otherwise null
 export function parseNonNegativeNumber(value) {
   const n = typeof value === 'string' && value.trim() ? Number(value) : value;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** Any parseable date-time string (used for loose filters such as from/to). */
+// Any date-time string that parses (for loose filters like from/to)
 export function parseIsoDate(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// ISO-8601 date-time that carries an explicit UTC offset (Z or ±hh:mm).
+// ISO-8601 date-time with an explicit UTC offset (Z or +hh:mm)
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
 
-/**
- * Booking/search times: must include a UTC offset (API Reference 1.3, 422 "missing UTC offset").
- * Returns a Date or null.
- */
+// Booking and search times must carry a UTC offset, otherwise it is a 422.
+// Returns a Date or null.
 export function parseTimestampWithOffset(value) {
   if (typeof value !== 'string' || !ISO_WITH_OFFSET.test(value.trim())) return null;
   const date = new Date(value.trim());
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/**
- * Validates page/limit (default 1 and 10, limit at most 100). Pushes problems into `details`.
- */
+// Checks page and limit (defaults 1 and 10, limit at most 100) and pushes any problems into details.
 export function parsePagination(query, details) {
   const page = query.page === undefined ? 1 : parsePositiveInt(query.page);
   if (!page) details.push({ field: 'page', issue: 'Must be a positive integer.' });
@@ -69,7 +65,7 @@ function pageUrl(req, page, limit) {
   return `${req.baseUrl}?${params.toString()}`;
 }
 
-/** Sends a paginated list: { data, meta, warnings }. */
+// Sends a paginated list: { data, meta, warnings }
 export function sendPage(res, req, { data, page, limit, totalItems, warnings = [] }) {
   const totalPages = Math.ceil(totalItems / limit);
   const isMore = page < totalPages;

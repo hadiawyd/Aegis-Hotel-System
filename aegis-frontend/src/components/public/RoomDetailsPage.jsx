@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { getToken } from '../../api';
+import { getSessionUser, getToken } from '../../api';
 import { request, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import { AmenityIcon } from '../guest/amenityIcons';
+import RoomGallery from '../ui/RoomGallery';
 
 function getTomorrowKarachiDate() {
   const karachiTomorrowMs = Date.now() + (5 + 24) * 3600 * 1000;
@@ -102,7 +104,13 @@ export default function RoomDetailsPage() {
         ) : (
           room && (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <RoomGallery
+                  images={room.images ?? (room.imageUrl ? [room.imageUrl] : [])}
+                  roomType={roomType}
+                  alt={`${roomType} room ${roomNumber}`}
+                />
+                <div className="p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
@@ -116,18 +124,21 @@ export default function RoomDetailsPage() {
 
                   <div className="text-right">
                     <p className="text-2xl font-bold text-slate-900">{formatPKR(pricePerHour)}/hr</p>
-                    <Link
-                      to={getToken() ? '/dashboard' : '/login'}
-                      className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-                    >
-                      {getToken() ? 'Book in Dashboard' : 'Log in to Book'}
-                    </Link>
+                    {getSessionUser()?.role !== 'Admin' && (
+                      <Link
+                        to={getToken() ? '/dashboard' : '/login'}
+                        className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                      >
+                        {getToken() ? 'Book in Dashboard' : 'Log in to Book'}
+                      </Link>
+                    )}
                   </div>
                 </div>
 
                 <p className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-700">
                   {room.description || 'No additional description provided.'}
                 </p>
+                </div>
               </section>
 
               <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -143,20 +154,9 @@ export default function RoomDetailsPage() {
                           key={a.amenityId ?? a.amenity_id ?? idx}
                           className="flex items-center gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
                         >
-                          {iconUrl ? (
-                            <img
-                              src={iconUrl}
-                              alt={a.name}
-                              className="h-6 w-6 shrink-0 object-contain"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                              }}
-                            />
-                          ) : (
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                              ✓
-                            </span>
-                          )}
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center text-blue-600">
+                            <AmenityIcon name={a.name} iconUrl={iconUrl} className="h-5 w-5" />
+                          </span>
                           <div>
                             <p className="text-sm font-medium text-slate-800">{a.name}</p>
                             {a.description && (

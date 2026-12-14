@@ -11,7 +11,7 @@ before(async () => {
 after(() => app.close());
 beforeEach(() => resetRateLimits());
 
-// Limits are read per request, so each test can set its own and the helpers' high defaults come back after.
+// Limits are read per request, so each test sets its own and the helpers' high defaults come back after.
 const withLimits = async (limits, fn) => {
   const saved = Object.fromEntries(Object.keys(limits).map((k) => [k, process.env[k]]));
   Object.assign(process.env, limits);
@@ -59,7 +59,7 @@ test('other routes are limited per token, separately from other tokens and from 
     assert.equal(over.status, 429);
     assert.equal(over.body.error.errorCode, 'TOO_MANY_REQUESTS');
 
-    assert.equal((await app.request('/users/me', { token: b })).status, 200); // other token unaffected
+    assert.equal((await app.request('/users/me', { token: b })).status, 200); // other token is unaffected
     assert.equal((await badLogin()).status, 401); // /auth has its own counter
   });
 });
