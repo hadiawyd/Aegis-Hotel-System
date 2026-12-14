@@ -28,11 +28,11 @@ const users = [
 ];
 
 let rooms = [
-  { roomId: 405, hotelId: 1, roomNumber: '101A', roomType: 'Double', capacity: 2, pricePerHour: 1500, description: 'Sea-facing double room.', active: true },
-  { roomId: 406, hotelId: 1, roomNumber: '102A', roomType: 'Double', capacity: 2, pricePerHour: 1500, description: 'Garden-facing double room.', active: true },
-  { roomId: 407, hotelId: 1, roomNumber: '102B', roomType: 'Single', capacity: 1, pricePerHour: 1000, description: '', active: true },
-  { roomId: 408, hotelId: 1, roomNumber: '205', roomType: 'Suite', capacity: 4, pricePerHour: 3500, description: 'Corner suite with lounge.', active: true },
-  { roomId: 900, hotelId: 2, roomNumber: '201B', roomType: 'Double', capacity: 2, pricePerHour: 1800, description: 'City-view double room.', active: true },
+  { roomId: 405, hotelId: 1, roomNumber: '101A', roomType: 'Double', capacity: 2, pricePerHour: 1500, description: 'Sea-facing double room.', images: ['/rooms/pk-pearl-king-1.jpg', '/rooms/pk-pearl-king-3.jpg', '/rooms/pk-pearl-king-4.jpg', '/rooms/pk-pearl-king-2.jpg'], amenityIds: [1, 3], active: true },
+  { roomId: 406, hotelId: 1, roomNumber: '102A', roomType: 'Double', capacity: 2, pricePerHour: 1500, description: 'Garden-facing double room.', images: ['/rooms/pk-deluxe-queen-4.jpg', '/rooms/pk-deluxe-queen-3.jpg', '/rooms/pk-deluxe-queen-1.jpg', '/rooms/pk-deluxe-queen-2.jpg'], amenityIds: [1, 3], active: true },
+  { roomId: 407, hotelId: 1, roomNumber: '102B', roomType: 'Single', capacity: 1, pricePerHour: 1000, description: '', images: ['/rooms/pk-pearl-queen-2.jpg', '/rooms/pk-pearl-queen-3.jpg', '/rooms/pk-pearl-queen-1.jpg'], amenityIds: [1], active: true },
+  { roomId: 408, hotelId: 1, roomNumber: '205', roomType: 'Suite', capacity: 4, pricePerHour: 3500, description: 'Corner suite with lounge.', images: ['/rooms/pk-executive-suite-3.jpg', '/rooms/pk-executive-suite-4.jpg', '/rooms/pk-executive-suite-5.jpg', '/rooms/pk-executive-suite-7.jpg', '/rooms/pk-executive-suite-2.jpg', '/rooms/pk-executive-suite-1.jpg', '/rooms/pk-executive-suite-6.jpg', '/rooms/pk-executive-suite-8.jpg'], amenityIds: [1, 2, 3], active: true },
+  { roomId: 900, hotelId: 2, roomNumber: '201B', roomType: 'Double', capacity: 2, pricePerHour: 1800, description: 'City-view double room.', images: ['/rooms/avari-double-1.jpg', '/rooms/avari-double-2.jpg', '/rooms/avari-double-3.jpg'], amenityIds: [4], active: true },
 ];
 let nextRoomId = 1000;
 
@@ -199,9 +199,12 @@ function validateRoom(body, partial) {
   return details;
 }
 
-const publicRoom = ({ active, ...r }) => {
+const publicRoom = ({ active, images = [], amenityIds = [], ...r }) => {
   const h = hotels.find((x) => x.hotelId === r.hotelId);
-  return { ...r, hotelName: h?.name, hotelLocation: h?.location };
+  const roomAmenities = amenities
+    .filter((a) => a.active && amenityIds.includes(a.amenityId))
+    .map((a) => ({ amenityId: a.amenityId, name: a.name, iconUrl: a.iconUrl }));
+  return { ...r, images, imageUrl: images[0] ?? null, amenities: roomAmenities, hotelName: h?.name, hotelLocation: h?.location };
 };
 
 function adminBooking(b) {
@@ -410,7 +413,7 @@ export async function mockFetch(pathWithQuery, init) {
       return fail(409, 'ROOM_NUMBER_EXISTS', 'Room number already exists in this hotel.', [{ field: 'roomNumber', issue: 'Room number already exists.' }]);
     const room = {
       roomId: nextRoomId++, hotelId: me.hotel_id, roomNumber: body.roomNumber.trim(), roomType: body.roomType,
-      capacity: Number(body.capacity), pricePerHour: Number(body.pricePerHour), description: body.description ?? '', active: true,
+      capacity: Number(body.capacity), pricePerHour: Number(body.pricePerHour), description: body.description ?? '', images: body.images ?? [], amenityIds: body.amenityIds ?? [], active: true,
     };
     rooms.push(room);
     return respond(201, { data: publicRoom(room), warnings: [] });
@@ -433,6 +436,8 @@ export async function mockFetch(pathWithQuery, init) {
         ...(body.capacity !== undefined && { capacity: Number(body.capacity) }),
         ...(body.pricePerHour !== undefined && { pricePerHour: Number(body.pricePerHour) }),
         ...(body.description !== undefined && { description: body.description }),
+        ...(body.images !== undefined && { images: body.images }),
+        ...(body.amenityIds !== undefined && { amenityIds: body.amenityIds }),
       });
       return ok(publicRoom(room));
     }

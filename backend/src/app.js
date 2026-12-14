@@ -9,7 +9,7 @@ import { faultHook, faultControl } from './middleware/faultHook.js';
 import { isConnectionError } from './utils/dbErrors.js';
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
-import roomsRoutes from './routes/rooms.js';
+import roomsRoutes, { UPLOAD_DIR } from './routes/rooms.js';
 import bookingsRoutes from './routes/bookings.js';
 import hotelsRoutes from './routes/hotels.js';
 import amenitiesRoutes from './routes/amenities.js';
@@ -38,6 +38,9 @@ app.get(['/health', '/v1/health'], async (_req, res) => {
     return res.status(503).json({ status: 'unavailable', database: 'down' });
   }
 });
+
+// Room photos that admins upload. Plain static files, no auth needed to view them.
+app.use('/uploads/rooms', express.static(UPLOAD_DIR, { maxAge: '1d', fallthrough: true }));
 
 // Staging-only switch for the 503/500 test cases, inert unless explicitly enabled.
 app.use(faultControl);

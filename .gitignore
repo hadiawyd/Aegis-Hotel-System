@@ -26,3 +26,6 @@ docs/
 *.sln
 *.sw?
 .env
+
+# Room photos uploaded through the admin panel
+backend/uploads/

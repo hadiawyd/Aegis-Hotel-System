@@ -6,8 +6,12 @@
 //   GET    /rooms/:roomId/availability  public, booked slots for one room
 //   POST   /rooms                       admin, adds a room to the admin's hotel
 //   PUT    /rooms/:roomId               admin, own hotel
+//   POST   /rooms/:roomId/images        admin, own hotel, adds a photo (raw jpeg/png/webp body)
 //   DELETE /rooms/:roomId               admin, own hotel, soft delete (BR-11)
-import { Router } from 'express';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express, { Router } from 'express';
 import { pool, query } from '../config/db.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -48,6 +52,12 @@ const NO_OVERLAPPING_BOOKING = (startParam, endParam) => `
       AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange(${startParam}, ${endParam}, '[)')
   )`;
 
+// The amenities a room actually offers (a subset of its hotel's), for room lists.
+const ROOM_AMENITIES_SQL = `COALESCE((
+    SELECT json_agg(json_build_object('amenityId', a.amenity_id, 'name', a.name, 'iconUrl', a.icon_url) ORDER BY a.amenity_id)
+    FROM room_amenities ra JOIN amenities a ON a.amenity_id = ra.amenity_id
+    WHERE ra.room_id = r.room_id AND a.is_active = TRUE), '[]'::json) AS amenities`;
+
 const toRoom = (row) => ({
   roomId: row.room_id,
   hotelId: row.hotel_id,
@@ -56,6 +66,9 @@ const toRoom = (row) => ({
   capacity: row.capacity,
   pricePerHour: row.price_per_hour,
   description: row.description,
+  imageUrl: row.image_urls?.[0] ?? null, // cover photo
+  images: row.image_urls ?? [],
+  ...(row.amenities !== undefined && { amenities: row.amenities }),
   ...(row.hotel_name !== undefined && { hotelName: row.hotel_name, hotelLocation: row.hotel_location }),
 });
 
@@ -219,8 +232,8 @@ function searchRooms({ requireTimeRange }) {
     const countResult = await query(`SELECT COUNT(*)::int AS total ${from} WHERE ${where}`, params);
     const { rows } = await query(
       `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
-              r.price_per_hour::float8 AS price_per_hour, r.description,
-              h.name AS hotel_name, h.location AS hotel_location
+              r.price_per_hour::float8 AS price_per_hour, r.description, r.image_urls,
+              h.name AS hotel_name, h.location AS hotel_location, ${ROOM_AMENITIES_SQL}
        ${from}
        WHERE ${where}
        ORDER BY ${orderBy}
@@ -357,7 +370,7 @@ router.get(
 
     const { rows } = await query(
       `SELECT r.room_id, r.hotel_id, r.room_number, r.room_type, r.capacity,
-              r.price_per_hour::float8 AS price_per_hour, r.description,
+              r.price_per_hour::float8 AS price_per_hour, r.description, r.image_urls,
               h.name AS hotel_name, h.location AS hotel_location
        FROM rooms r
        INNER JOIN hotels h ON h.hotel_id = r.hotel_id
@@ -370,11 +383,11 @@ router.get(
 
     const room = rows[0];
     const { rows: amenityRows } = await query(
-      `SELECT amenity_id, hotel_id, name, description, icon_url
-       FROM amenities
-       WHERE hotel_id = $1 AND is_active = TRUE
-       ORDER BY amenity_id ASC`,
-      [room.hotel_id]
+      `SELECT a.amenity_id, a.hotel_id, a.name, a.description, a.icon_url
+       FROM room_amenities ra JOIN amenities a ON a.amenity_id = ra.amenity_id
+       WHERE ra.room_id = $1 AND a.is_active = TRUE
+       ORDER BY a.amenity_id ASC`,
+      [room.room_id]
     );
 
     return sendData(res, {
@@ -387,9 +400,29 @@ router.get(
 // ---------- admin room management ----------
 
 const ROOM_COLUMNS = `room_id, hotel_id, room_number, room_type, capacity,
-  price_per_hour::float8 AS price_per_hour, description`;
+  price_per_hour::float8 AS price_per_hour, description, image_urls`;
 
 const MAX_PRICE = 99999999.99; // NUMERIC(10,2)
+const IMAGE_URL_RE = /^(https?:\/\/\S+|\/(rooms|uploads\/rooms)\/[\w.-]+)$/;
+
+// Uploaded photos live next to the backend and are served from /uploads (see app.js).
+export const UPLOAD_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'uploads', 'rooms');
+const MAX_IMAGES = 8;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
+// Deletes a stored upload. Seeded /rooms/ photos and outside links are not ours to delete.
+function removeUpload(url) {
+  if (url?.startsWith('/uploads/rooms/')) unlink(path.join(UPLOAD_DIR, path.basename(url))).catch(() => {});
+}
+
+// Checks the first bytes so a renamed .exe can't pass as a photo.
+function looksLikeImage(type, buf) {
+  if (type === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8;
+  if (type === 'image/png') return buf.subarray(0, 4).toString('hex') === '89504e47';
+  if (type === 'image/webp') return buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
+  return false;
+}
 
 const roomNumberTaken = (res) =>
   sendError(res, 409, 'ROOM_NUMBER_EXISTS', 'Room number already exists in this hotel.', [
@@ -451,13 +484,66 @@ function validateRoomBody(body, { partial }) {
     }
   }
 
-  if (partial && details.length === 0 && Object.keys(values).length === 0) {
+  // Which of the hotel's amenities this room offers (checked against the hotel later).
+  let amenityIds;
+  if (has('amenityIds')) {
+    const v = body.amenityIds;
+    if (!Array.isArray(v) || v.length > 50 || !v.every((n) => Number.isInteger(n) && n > 0)) {
+      details.push({ field: 'amenityIds', issue: 'Must be a list of amenity ids.' });
+    } else {
+      amenityIds = [...new Set(v)];
+    }
+  }
+
+  // Photos: the full list, first one is the cover. Links or our own stored paths only.
+  if (has('images')) {
+    const v = body.images;
+    const ok = Array.isArray(v) && v.length <= MAX_IMAGES
+      && v.every((u) => typeof u === 'string' && u.length <= 500 && IMAGE_URL_RE.test(u));
+    if (!ok) {
+      details.push({ field: 'images', issue: `Must be a list of up to ${MAX_IMAGES} http(s) links or paths under /rooms/ or /uploads/rooms/.` });
+    } else {
+      values.image_urls = [...new Set(v)];
+    }
+  }
+
+  if (partial && details.length === 0 && Object.keys(values).length === 0 && amenityIds === undefined) {
     details.push({
       field: 'roomNumber',
-      issue: 'Provide at least one of roomNumber, roomType, pricePerHour, capacity, description.',
+      issue: 'Provide at least one of roomNumber, roomType, pricePerHour, capacity, description, images, amenityIds.',
     });
   }
-  return { details, values };
+  return { details, values, amenityIds };
+}
+
+// Replaces the room's amenities. Every id has to be an active amenity of the same hotel.
+// Returns false (and writes nothing) when one isn't.
+async function setRoomAmenities(client, roomId, hotelId, ids) {
+  if (ids.length > 0) {
+    const { rows } = await client.query(
+      'SELECT count(*)::int AS n FROM amenities WHERE hotel_id = $1 AND is_active = TRUE AND amenity_id = ANY($2::int[])',
+      [hotelId, ids]
+    );
+    if (rows[0].n !== ids.length) return false;
+  }
+  await client.query('DELETE FROM room_amenities WHERE room_id = $1', [roomId]);
+  if (ids.length > 0) {
+    await client.query(
+      'INSERT INTO room_amenities (room_id, amenity_id) SELECT $1, unnest($2::int[])',
+      [roomId, ids]
+    );
+  }
+  return true;
+}
+
+const badAmenities = (res) =>
+  validationError(res, [{ field: 'amenityIds', issue: 'Every amenity must be an active amenity of your hotel.' }]);
+
+// The room as the admin endpoints answer: the stored columns plus its amenity list.
+async function roomWithAmenities(client, row) {
+  const { rows } = await client.query(
+    `SELECT ${ROOM_AMENITIES_SQL} FROM rooms r WHERE r.room_id = $1`, [row.room_id]);
+  return toRoom({ ...row, amenities: rows[0].amenities });
 }
 
 // Locks an active room for update inside the client's transaction and checks the admin owns it.
@@ -500,35 +586,44 @@ async function inTransaction(fn) {
 }
 
 // POST /rooms, adds a room to the admin's own hotel.
-// Body: roomNumber*, roomType*, pricePerHour*, capacity*, description.
+// Body: roomNumber*, roomType*, pricePerHour*, capacity*, description, images, amenityIds.
 router.post(
   '/',
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const { details, values } = validateRoomBody(req.body ?? {}, { partial: false });
+    const { details, values, amenityIds } = validateRoomBody(req.body ?? {}, { partial: false });
     if (details.length > 0) return validationError(res, details);
+    const hotelId = Number(req.user.hotel_id);
 
-    try {
-      const { rows } = await query(
-        `INSERT INTO rooms (hotel_id, room_number, room_type, price_per_hour, capacity, description)
-         VALUES ($1, $2, $3::room_type, $4, $5, $6)
-         RETURNING ${ROOM_COLUMNS}`,
-        [
-          Number(req.user.hotel_id),
-          values.room_number,
-          values.room_type,
-          values.price_per_hour,
-          values.capacity,
-          values.description ?? null,
-        ]
-      );
-      res.location(`/rooms/${rows[0].room_id}`);
-      return res.status(201).json({ data: toRoom(rows[0]), warnings: [] });
-    } catch (err) {
-      if (err.code === '23505') return roomNumberTaken(res);
-      throw err;
-    }
+    return inTransaction(async (client) => {
+      try {
+        const { rows } = await client.query(
+          `INSERT INTO rooms (hotel_id, room_number, room_type, price_per_hour, capacity, description, image_urls)
+           VALUES ($1, $2, $3::room_type, $4, $5, $6, $7)
+           RETURNING ${ROOM_COLUMNS}`,
+          [
+            hotelId,
+            values.room_number,
+            values.room_type,
+            values.price_per_hour,
+            values.capacity,
+            values.description ?? null,
+            values.image_urls ?? [],
+          ]
+        );
+        if (amenityIds && !(await setRoomAmenities(client, rows[0].room_id, hotelId, amenityIds))) {
+          return badAmenities(res); // rolled back, so the room is not created
+        }
+        const data = await roomWithAmenities(client, rows[0]);
+        await client.query('COMMIT');
+        res.location(`/rooms/${rows[0].room_id}`);
+        return res.status(201).json({ data, warnings: [] });
+      } catch (err) {
+        if (err.code === '23505') return roomNumberTaken(res);
+        throw err;
+      }
+    });
   })
 );
 
@@ -539,7 +634,7 @@ router.put(
   requireAuth,
   requireAdmin,
   asyncHandler(async (req, res) => {
-    const { details, values } = validateRoomBody(req.body ?? {}, { partial: true });
+    const { details, values, amenityIds } = validateRoomBody(req.body ?? {}, { partial: true });
     if (details.length > 0) return validationError(res, details);
 
     return inTransaction(async (client) => {
@@ -550,16 +645,62 @@ router.put(
       const casts = { room_type: '::room_type' };
       const sets = columns.map((col, i) => `${col} = $${i + 2}${casts[col] ?? ''}`);
       try {
-        const { rows } = await client.query(
-          `UPDATE rooms SET ${sets.join(', ')} WHERE room_id = $1 RETURNING ${ROOM_COLUMNS}`,
-          [room.room_id, ...columns.map((col) => values[col])]
-        );
+        const { rows } = columns.length > 0
+          ? await client.query(
+              `UPDATE rooms SET ${sets.join(', ')} WHERE room_id = $1 RETURNING ${ROOM_COLUMNS}`,
+              [room.room_id, ...columns.map((col) => values[col])]
+            )
+          : { rows: [room] };
+        if (amenityIds && !(await setRoomAmenities(client, room.room_id, room.hotel_id, amenityIds))) {
+          return badAmenities(res);
+        }
+        const data = await roomWithAmenities(client, rows[0]);
         await client.query('COMMIT');
-        return res.status(200).json({ data: toRoom(rows[0]), warnings: [] });
+        // Uploaded files that dropped off the list are no longer used.
+        for (const url of room.image_urls ?? []) {
+          if (values.image_urls && !values.image_urls.includes(url)) removeUpload(url);
+        }
+        return res.status(200).json({ data, warnings: [] });
       } catch (err) {
         if (err.code === '23505') return roomNumberTaken(res);
         throw err;
       }
+    });
+  })
+);
+
+// POST /rooms/:roomId/images, body is the raw image file (Content-Type image/jpeg, png or webp, max 5 MB).
+// Adds the photo to the end of the room's list (up to 8) and gives back the updated room.
+router.post(
+  '/:roomId/images',
+  requireAuth,
+  requireAdmin,
+  express.raw({ type: Object.keys(IMAGE_TYPES), limit: MAX_IMAGE_BYTES }),
+  asyncHandler(async (req, res) => {
+    const type = (req.headers['content-type'] ?? '').split(';')[0].trim();
+    const ext = IMAGE_TYPES[type];
+    if (!ext || !Buffer.isBuffer(req.body) || req.body.length === 0 || !looksLikeImage(type, req.body)) {
+      return validationError(res, [{ field: 'image', issue: 'Send a JPEG, PNG or WebP image (up to 5 MB).' }]);
+    }
+
+    return inTransaction(async (client) => {
+      const room = await lockOwnRoom(client, req, res);
+      if (!room) return undefined;
+      if ((room.image_urls ?? []).length >= MAX_IMAGES) {
+        return validationError(res, [{ field: 'image', issue: `A room can have at most ${MAX_IMAGES} photos.` }]);
+      }
+
+      await mkdir(UPLOAD_DIR, { recursive: true });
+      const fileName = `room-${room.room_id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+      await writeFile(path.join(UPLOAD_DIR, fileName), req.body);
+
+      const { rows } = await client.query(
+        `UPDATE rooms SET image_urls = array_append(image_urls, $2) WHERE room_id = $1 RETURNING ${ROOM_COLUMNS}`,
+        [room.room_id, `/uploads/rooms/${fileName}`]
+      );
+      const data = await roomWithAmenities(client, rows[0]);
+      await client.query('COMMIT');
+      return res.status(200).json({ data, warnings: [] });
     });
   })
 );

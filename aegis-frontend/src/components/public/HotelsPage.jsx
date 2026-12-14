@@ -5,6 +5,7 @@ import { getSessionUser, getToken } from '../../api';
 import PublicNav from './PublicNav';
 import Hero from '../ui/Hero';
 import { AmenityIcon } from '../guest/amenityIcons';
+import RoomImage from '../ui/RoomImage';
 
 const ROOM_TYPE_ORDER = ['Single', 'Double', 'Suite'];
 
@@ -168,8 +169,16 @@ export default function HotelsPage() {
                         return (
                           <div
                             key={roomId}
-                            className="flex flex-col justify-between rounded-lg border border-slate-200 bg-slate-50 p-3.5"
+                            className="flex flex-col overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                           >
+                            <RoomImage
+                              imageUrl={r.imageUrl ?? r.image_url}
+                              count={r.images?.length}
+                              roomType={r.roomType}
+                              alt={`${r.roomType} room ${r.roomNumber}`}
+                              className="h-32 w-full"
+                            />
+                            <div className="flex flex-1 flex-col justify-between p-3.5">
                             <div>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="rounded-md bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-800">
@@ -192,9 +201,9 @@ export default function HotelsPage() {
                                   {r.description}
                                 </p>
                               )}
-                              {amenities.length > 0 && (
+                              {(r.amenities ?? []).length > 0 && (
                                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5" aria-label="Amenities">
-                                  {amenities.slice(0, 6).map((a, i) => (
+                                  {(r.amenities ?? []).slice(0, 6).map((a, i) => (
                                     <span
                                       key={a.amenityId ?? a.amenity_id ?? i}
                                       title={a.name}
@@ -209,8 +218,8 @@ export default function HotelsPage() {
                                       />
                                     </span>
                                   ))}
-                                  {amenities.length > 6 && (
-                                    <span className="text-xs text-slate-500">+{amenities.length - 6}</span>
+                                  {(r.amenities ?? []).length > 6 && (
+                                    <span className="text-xs text-slate-500">+{(r.amenities ?? []).length - 6}</span>
                                   )}
                                 </div>
                               )}
@@ -222,6 +231,7 @@ export default function HotelsPage() {
                             >
                               View Room &amp; Availability →
                             </Link>
+                            </div>
                           </div>
                         );
                       })}

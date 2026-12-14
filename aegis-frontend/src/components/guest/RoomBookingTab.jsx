@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import BookingModal from "./BookingModal";
 import { AmenityIcon } from "./amenityIcons";
+import RoomImage from "../ui/RoomImage";
 import { request, normalizeRoom, formatPKR } from "../../lib/apiClient";
 
 // Small icon for one amenity. The full name lives on the room details page, so here it's
@@ -64,8 +65,6 @@ export default function RoomBookingTab({ onBookingCreated }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [selectedRoom, setSelectedRoom] = useState(null);
-  // hotelId -> amenities, loaded once per hotel that shows up in the results
-  const [amenitiesByHotel, setAmenitiesByHotel] = useState({});
   const [banner, setBanner] = useState("");
   const [showOptions, setShowOptions] = useState(false);
 
@@ -107,33 +106,6 @@ export default function RoomBookingTab({ onBookingCreated }) {
   useEffect(() => {
     fetchAvailableRooms();
   }, [fetchAvailableRooms]);
-
-  // Amenity icons for the cards. One request per hotel we haven't loaded yet.
-  useEffect(() => {
-    const missing = [...new Set(rooms.map((r) => r.hotelId))].filter(
-      (id) => id && amenitiesByHotel[id] === undefined
-    );
-    if (missing.length === 0) return;
-    let cancelled = false;
-    missing.forEach((id) => {
-      request(`/hotels/${id}/amenities`, { query: { limit: 100 } })
-        .then(({ data }) => {
-          if (cancelled) return;
-          const list = (Array.isArray(data) ? data : []).map((a) => ({
-            name: a.name ?? "",
-            iconUrl: a.iconUrl ?? a.icon_url ?? "",
-          }));
-          setAmenitiesByHotel((prev) => ({ ...prev, [id]: list }));
-        })
-        .catch(() => {
-          // no icons for this hotel, the card still works without them
-          if (!cancelled) setAmenitiesByHotel((prev) => ({ ...prev, [id]: [] }));
-        });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [rooms, amenitiesByHotel]);
 
   // The cities for the location filter come from the hotels themselves.
   useEffect(() => {
@@ -395,8 +367,16 @@ export default function RoomBookingTab({ onBookingCreated }) {
               return (
                 <div
                   key={room.roomId}
-                  className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:shadow-md"
+                  className="flex flex-col justify-between overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md"
                 >
+                  <RoomImage
+                    imageUrl={room.imageUrl}
+                    count={room.images?.length}
+                    roomType={room.roomType}
+                    alt={`${room.roomType} room ${room.roomNumber}`}
+                    className="h-44 w-full"
+                  />
+                  <div className="flex flex-1 flex-col justify-between p-5">
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
@@ -420,14 +400,14 @@ export default function RoomBookingTab({ onBookingCreated }) {
                     <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
                       {room.description || "Standard room amenities included."}
                     </p>
-                    {(amenitiesByHotel[room.hotelId] ?? []).length > 0 && (
+                    {(room.amenities ?? []).length > 0 && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Amenities">
-                        {amenitiesByHotel[room.hotelId].slice(0, MAX_AMENITY_ICONS).map((a) => (
+                        {room.amenities.slice(0, MAX_AMENITY_ICONS).map((a) => (
                           <AmenityBadge key={a.name} amenity={a} />
                         ))}
-                        {amenitiesByHotel[room.hotelId].length > MAX_AMENITY_ICONS && (
+                        {room.amenities.length > MAX_AMENITY_ICONS && (
                           <span className="text-xs text-slate-500">
-                            +{amenitiesByHotel[room.hotelId].length - MAX_AMENITY_ICONS}
+                            +{room.amenities.length - MAX_AMENITY_ICONS}
                           </span>
                         )}
                       </div>
@@ -457,6 +437,7 @@ export default function RoomBookingTab({ onBookingCreated }) {
                     >
                       Book Now
                     </button>
+                  </div>
                   </div>
                 </div>
               );

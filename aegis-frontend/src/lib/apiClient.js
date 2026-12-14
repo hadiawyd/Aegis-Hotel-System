@@ -70,7 +70,8 @@ function toApiError(status, body, retryAfter) {
  * Resolves to { data, meta, warnings } (envelope unwrapped, plain bodies come back
  * as data so the /auth and /users routes keep working).
  */
-export async function request(path, { method = 'GET', body, query, headers = {}, keepSession = false } = {}) {
+// rawBody is for file uploads, it goes out as is with its own content type instead of JSON.
+export async function request(path, { method = 'GET', body, rawBody, query, headers = {}, keepSession = false } = {}) {
   const qs = query
     ? '?' +
       new URLSearchParams(
@@ -84,12 +85,13 @@ export async function request(path, { method = 'GET', body, query, headers = {},
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(rawBody ? { 'Content-Type': rawBody.type } : {}),
       // The API reference says x-access-token, the old backend read Authorization: Bearer.
       // Sending both works with either.
       ...(token ? { 'x-access-token': token, Authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: rawBody ?? (body !== undefined ? JSON.stringify(body) : undefined),
   };
 
   let res;
@@ -124,6 +126,44 @@ const pick = (o, ...keys) => {
   return undefined;
 };
 
+// Room photos are either links, paths inside the frontend (/rooms/...) or files the API stores
+// (/uploads/rooms/...), so those last ones need the API address in front.
+export function resolveImageUrl(url) {
+  if (!url) return null;
+  return url.startsWith('/uploads/') ? `${API_URL}${url}` : url;
+}
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const MAX_ROOM_IMAGES = 8;
+
+// Adds one photo to the end of a room's list and gives back the updated room.
+export async function uploadRoomImage(roomId, file) {
+  if (!UPLOAD_TYPES.includes(file.type)) {
+    throw new ApiError({ status: 422, message: 'Please choose a JPEG, PNG or WebP image.' });
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new ApiError({ status: 422, message: 'That image is over 5 MB. Please pick a smaller one.' });
+  }
+  if (USE_MOCK) {
+    // No real server in mock mode, so keep the picture as a data link on the room.
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const current = await request(`/rooms/${roomId}`);
+    const { data } = await request(`/rooms/${roomId}`, {
+      method: 'PUT',
+      body: { images: [...(current.data.images ?? []), dataUrl] },
+    });
+    return normalizeRoom(data);
+  }
+  const { data } = await request(`/rooms/${roomId}/images`, { method: 'POST', rawBody: file });
+  return normalizeRoom(data);
+}
+
 export function normalizeRoom(r) {
   return {
     roomId: pick(r, 'roomId', 'room_id'),
@@ -135,6 +175,13 @@ export function normalizeRoom(r) {
     description: pick(r, 'description') ?? '',
     hotelName: pick(r, 'hotelName', 'hotel_name') ?? '',
     hotelLocation: pick(r, 'hotelLocation', 'hotel_location') ?? '',
+    imageUrl: pick(r, 'imageUrl', 'image_url') ?? null,
+    amenities: (pick(r, 'amenities') ?? []).map((a) => ({
+      amenityId: pick(a, 'amenityId', 'amenity_id'),
+      name: a.name ?? '',
+      iconUrl: pick(a, 'iconUrl', 'icon_url') ?? '',
+    })),
+    images: pick(r, 'images') ?? (pick(r, 'imageUrl', 'image_url') ? [pick(r, 'imageUrl', 'image_url')] : []),
   };
 }
 

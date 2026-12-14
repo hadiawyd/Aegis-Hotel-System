@@ -4,6 +4,7 @@ import { getSessionUser, getToken } from '../../api';
 import { request, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
 import { AmenityIcon } from '../guest/amenityIcons';
+import RoomGallery from '../ui/RoomGallery';
 
 function getTomorrowKarachiDate() {
   const karachiTomorrowMs = Date.now() + (5 + 24) * 3600 * 1000;
@@ -103,7 +104,13 @@ export default function RoomDetailsPage() {
         ) : (
           room && (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <RoomGallery
+                  images={room.images ?? (room.imageUrl ? [room.imageUrl] : [])}
+                  roomType={roomType}
+                  alt={`${roomType} room ${roomNumber}`}
+                />
+                <div className="p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <span className="rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">
@@ -131,6 +138,7 @@ export default function RoomDetailsPage() {
                 <p className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-700">
                   {room.description || 'No additional description provided.'}
                 </p>
+                </div>
               </section>
 
               <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
