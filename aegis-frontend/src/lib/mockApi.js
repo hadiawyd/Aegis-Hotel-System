@@ -212,6 +212,7 @@ function adminBooking(b) {
   const g = users.find((u) => u.user_id === b.guestId);
   return {
     ...b,
+    hotelName: hotels.find((h) => h.hotelId === (b.hotelId ?? room?.hotelId))?.name,
     roomNumber: room?.roomNumber,
     roomType: room?.roomType,
     currency: 'PKR',

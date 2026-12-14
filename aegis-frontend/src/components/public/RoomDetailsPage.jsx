@@ -126,10 +126,10 @@ export default function RoomDetailsPage() {
                     <p className="text-2xl font-bold text-slate-900">{formatPKR(pricePerHour)}/hr</p>
                     {getSessionUser()?.role !== 'Admin' && (
                       <Link
-                        to={getToken() ? '/dashboard' : '/login'}
+                        to={getToken() ? `/dashboard?room=${roomId}` : '/login'}
                         className="mt-3 inline-block rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                       >
-                        {getToken() ? 'Book in Dashboard' : 'Log in to Book'}
+                        {getToken() ? 'Book Now' : 'Log in to Book'}
                       </Link>
                     )}
                   </div>
