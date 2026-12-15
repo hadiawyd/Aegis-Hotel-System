@@ -4,6 +4,7 @@ import { getSessionUser, getToken, setSessionUser } from "../../api";
 import { request } from "../../lib/apiClient";
 import PublicNav from "../public/PublicNav";
 import Hero from "../ui/Hero";
+import ContactUs from "../ui/ContactUs";
 import RoomBookingTab from "./RoomBookingTab";
 import MyReservationsTab from "./MyReservationsTab";
 
@@ -67,6 +68,7 @@ export default function GuestDashboard() {
           <MyReservationsTab />
         )}
       </main>
+      <ContactUs />
     </div>
   );
 }

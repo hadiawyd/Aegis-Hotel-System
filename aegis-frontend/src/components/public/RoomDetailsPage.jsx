@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { getSessionUser, getToken } from '../../api';
 import { request, formatPKR } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import ContactUs from '../ui/ContactUs';
 import { AmenityIcon } from '../guest/amenityIcons';
 import RoomGallery from '../ui/RoomGallery';
 
@@ -217,6 +218,7 @@ export default function RoomDetailsPage() {
           )
         )}
       </main>
+      <ContactUs />
     </div>
   );
 }

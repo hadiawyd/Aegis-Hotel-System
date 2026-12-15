@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { request } from '../../lib/apiClient';
 import PublicNav from './PublicNav';
+import ContactUs from '../ui/ContactUs';
 import { getSessionUser } from '../../api';
 
 export default function HotelDetailsPage() {
@@ -163,6 +164,7 @@ export default function HotelDetailsPage() {
           )
         )}
       </main>
+      <ContactUs />
     </div>
   );
 }
