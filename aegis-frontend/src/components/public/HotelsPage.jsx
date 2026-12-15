@@ -4,6 +4,7 @@ import { request, formatPKR } from '../../lib/apiClient';
 import { getSessionUser, getToken } from '../../api';
 import PublicNav from './PublicNav';
 import Hero from '../ui/Hero';
+import ContactUs from '../ui/ContactUs';
 import { AmenityIcon } from '../guest/amenityIcons';
 import RoomImage from '../ui/RoomImage';
 
@@ -273,6 +274,7 @@ export default function HotelsPage() {
           })}
         </div>
       </main>
+      <ContactUs />
     </div>
   );
 }
