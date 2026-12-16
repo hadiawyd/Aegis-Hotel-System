@@ -1,50 +1,74 @@
-import React, { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { getSessionUser, getToken, setSessionUser } from "../../api";
+import { request } from "../../lib/apiClient";
+import PublicNav from "../public/PublicNav";
+import Hero from "../ui/Hero";
+import ContactUs from "../ui/ContactUs";
 import RoomBookingTab from "./RoomBookingTab";
 import MyReservationsTab from "./MyReservationsTab";
 
 export default function GuestDashboard() {
-  const [activeTab, setActiveTab] = useState("book");
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  // the top nav switches tabs through the URL (?tab=reservations)
+  const activeTab = searchParams.get("tab") === "reservations" ? "reservations" : "book";
+  const [user, setUser] = useState(() => getSessionUser());
+  const token = getToken();
+
+  useEffect(() => {
+    if (!token || user?.name) return;
+    let cancelled = false;
+    request("/users/me")
+      .then(({ data }) => {
+        const u = {
+          userId: data.userId ?? data.user_id,
+          name: data.name,
+          role: data.role,
+          hotelId: data.hotelId ?? data.hotel_id,
+        };
+        setSessionUser(u);
+        if (!cancelled) setUser(u);
+      })
+      .catch((err) => {
+        if (!cancelled && err.status === 401) {
+          navigate("/login", { replace: true });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user?.name, navigate]);
+
+  if (!token) return <Navigate to="/login" replace />;
+  // admins manage bookings from the admin portal, they don't book rooms
+  if (user?.role === "Admin") return <Navigate to="/admin" replace />;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Guest Portal</h1>
-          <Link to="/profile" className="text-xs text-blue-600 hover:underline">
-            ← Back to Profile
-          </Link>
-        </div>
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      <PublicNav />
 
-        <div className="flex gap-2">
-          <button
-            onClick={() => setActiveTab("book")}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              activeTab === "book"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
-          >
-            Room Bookings
-          </button>
-          <button
-            onClick={() => setActiveTab("reservations")}
-            className={`rounded-lg px-4 py-2 text-sm font-medium ${
-              activeTab === "reservations"
-                ? "bg-blue-600 text-white"
-                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-            }`}
-          >
-            My Reservations
-          </button>
-        </div>
-      </div>
+      <Hero
+        image={activeTab === "book" ? "booking" : "reservations"}
+        overlap={activeTab === "book"}
+        title={activeTab === "book" ? "Find your room" : "My reservations"}
+        subtitle={
+          activeTab === "book"
+            ? "Pick your dates, see the price in PKR, and book."
+            : "Everything you've booked, with cancellations and reviews."
+        }
+      />
 
-      {activeTab === "book" ? (
-        <RoomBookingTab onBookingCreated={() => setActiveTab("reservations")} />
-      ) : (
-        <MyReservationsTab />
-      )}
+      <main
+        className={`relative z-10 mx-auto max-w-6xl px-4 pb-8 ${activeTab === "book" ? "-mt-16" : "pt-8"}`}
+      >
+        {activeTab === "book" ? (
+          <RoomBookingTab onBookingCreated={() => setSearchParams({ tab: "reservations" })} />
+        ) : (
+          <MyReservationsTab />
+        )}
+      </main>
+      <ContactUs />
     </div>
   );
 }

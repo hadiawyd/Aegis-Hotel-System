@@ -1,21 +1,29 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { query } from '../config/db.js';
+import { sendError } from '../utils/http.js';
 
-const hashToken = (token) =>
+export const hashToken = (token) =>
   crypto.createHash('sha256').update(token).digest('hex');
 
-/**
- * Requires a valid `Authorization: Bearer <jwt>` header.
- * Also rejects tokens that were revoked (stored in token_denylist).
- */
+// Reads the JWT from x-access-token (what the API reference documents) or from
+// "Authorization: Bearer <jwt>". Returns null if neither is there.
+export const readToken = (req) => {
+  const apiKey = req.get('x-access-token');
+  if (typeof apiKey === 'string' && apiKey.trim()) return apiKey.trim();
+
+  const [scheme, token] = (req.headers.authorization ?? '').split(' ');
+  return scheme === 'Bearer' && token ? token : null;
+};
+
+// Needs a valid JWT in x-access-token or Authorization: Bearer.
+// Also turns away tokens that were revoked on logout (token_denylist).
 export const requireAuth = async (req, res, next) => {
   try {
-    const header = req.headers.authorization ?? '';
-    const [scheme, token] = header.split(' ');
+    const token = readToken(req);
 
-    if (scheme !== 'Bearer' || !token) {
-      return res.status(401).json({ error: 'Authentication required' });
+    if (!token) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Authentication required.');
     }
 
     const payload = jwt.verify(token, process.env.JWT_SECRET);
@@ -25,7 +33,7 @@ export const requireAuth = async (req, res, next) => {
       [hashToken(token)]
     );
     if (rowCount > 0) {
-      return res.status(401).json({ error: 'Token has been revoked' });
+      return sendError(res, 401, 'UNAUTHORIZED', 'Token has been revoked.');
     }
 
     req.user = payload;
@@ -33,16 +41,14 @@ export const requireAuth = async (req, res, next) => {
     return next();
   } catch (err) {
     if (err.name === 'TokenExpiredError' || err.name === 'JsonWebTokenError') {
-      return res.status(401).json({ error: 'Invalid or expired token' });
+      return sendError(res, 401, 'UNAUTHORIZED', 'Invalid or expired token.');
     }
     return next(err);
   }
 };
 
-/**
- * Must run after requireAuth. Rejects any caller whose token role is not Admin
- * with 403 FORBIDDEN (API Reference 1.3). Admins are always tied to one hotel.
- */
+// Run after requireAuth. Anyone whose role is not Admin gets a 403. Admins are always
+// tied to one hotel.
 export const requireAdmin = (req, res, next) => {
   const forbidden = (message) =>
     res.status(403).json({ error: { code: 403, errorCode: 'FORBIDDEN', message, details: [] } });

@@ -1,6 +1,6 @@
 const SIZES = { sm: 'h-4 w-4 border-2', md: 'h-6 w-6 border-2', lg: 'h-10 w-10 border-4' };
 
-/** Small rotating ring. Inherits text colour, so it works inside buttons. */
+/** Small rotating ring. Takes the text colour, so it works inside buttons. */
 export default function Spinner({ size = 'sm', className = '', label = 'Loading' }) {
   return (
     <span
@@ -11,7 +11,7 @@ export default function Spinner({ size = 'sm', className = '', label = 'Loading'
   );
 }
 
-/** Centred spinner + message for whole-section loading states. */
+/** Centred spinner + message for loading a whole section. */
 export function LoadingBlock({ message = 'Loading…' }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-16 text-gray-500">

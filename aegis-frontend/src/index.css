@@ -1,1 +1,50 @@
 @import "tailwindcss";
+
+/*
+  Theme: emerald green as the base colour, white text on green surfaces and black text
+  on white ones. Manrope for headings, Nunito for body text.
+
+  Most screens were written with Tailwind's blue-* classes, so instead of touching every
+  component we point the blue scale at emerald here. The 600/700 steps are the darker
+  emeralds so white text on a green button stays easy to read.
+*/
+@theme {
+  --font-sans: "Nunito", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Manrope", ui-sans-serif, system-ui, sans-serif;
+
+  --color-blue-50: #ecfdf5;
+  --color-blue-100: #d1fae5;
+  --color-blue-200: #a7f3d0;
+  --color-blue-300: #6ee7b7;
+  --color-blue-400: #34d399;
+  --color-blue-500: #10b981;
+  --color-blue-600: #047857;
+  --color-blue-700: #065f46;
+  --color-blue-800: #064e3b;
+  --color-blue-900: #022c22;
+
+  --color-indigo-50: #ecfdf5;
+  --color-indigo-700: #065f46;
+
+  /* dark text steps go to black so text on white reads as black */
+  --color-slate-700: #0a0a0a;
+  --color-slate-800: #000000;
+  --color-slate-900: #000000;
+  --color-gray-700: #0a0a0a;
+  --color-gray-800: #000000;
+  --color-gray-900: #000000;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: #000;
+  }
+
+  h1, h2, h3, h4, h5, h6,
+  .font-bold.text-xl,
+  .font-bold.text-2xl,
+  .font-bold.text-3xl {
+    font-family: var(--font-heading);
+  }
+}

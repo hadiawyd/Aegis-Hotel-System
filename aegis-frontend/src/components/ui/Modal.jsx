@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-/** Accessible dialog: closes on Esc or backdrop click (unless `busy`). */
+/** Accessible dialog. Closes on Esc or a backdrop click (unless `busy`). */
 export default function Modal({ open, title, onClose, busy = false, children, footer, maxWidth = 'max-w-lg' }) {
   useEffect(() => {
     if (!open) return undefined;
@@ -20,9 +20,9 @@ export default function Modal({ open, title, onClose, busy = false, children, fo
         role="dialog"
         aria-modal="true"
         aria-labelledby="modal-title"
-        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-t-xl bg-white shadow-xl sm:rounded-xl`}
+        className={`w-full ${maxWidth} flex max-h-[90vh] flex-col rounded-t-xl bg-white shadow-xl sm:rounded-xl`}
       >
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-5 py-4">
           <h2 id="modal-title" className="text-lg font-semibold text-gray-900">{title}</h2>
           <button
             onClick={onClose}
@@ -33,8 +33,8 @@ export default function Modal({ open, title, onClose, busy = false, children, fo
             ×
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3">{footer}</div>}
+        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        {footer && <div className="flex shrink-0 justify-end gap-2 border-t border-gray-100 px-5 py-3">{footer}</div>}
       </div>
     </div>
   );

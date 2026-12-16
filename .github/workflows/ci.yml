@@ -1,0 +1,69 @@
+name: CI
+
+# Runs on every PR into develop so broken stuff doesn't get merged.
+on:
+  pull_request:
+    branches: [develop]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+
+    # Throwaway postgres just for this run. Same creds as docker-compose.yml.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis
+          POSTGRES_DB: aegis
+        ports:
+          - 5432:5432
+        # wait until postgres really accepts connections before the steps start
+        options: >-
+          --health-cmd "pg_isready -U aegis"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://aegis:aegis@localhost:5432/aegis
+      # Dummy values, CI only. The cnic key has to match seed.sql.
+      JWT_SECRET: ci-only-jwt-secret
+      CNIC_ENCRYPTION_KEY: dev-only-cnic-key
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      # Rebuild schema + constraints + seed so tests start from a known state
+      - run: npm run db:reset
+      # db:check has the real backend checks (constraints, seed, races).
+      # npm test alone finds no test files here, so don't lean on it by itself.
+      - run: npm run db:check
+      - run: npm test
+
+  frontend:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: aegis-frontend
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: aegis-frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
